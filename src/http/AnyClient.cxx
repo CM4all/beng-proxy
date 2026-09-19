@@ -488,7 +488,7 @@ AnyHttpClient::SendRequest(struct pool &pool,
 								   *ssl_client_factory,
 								   GetHostWithoutPort(pool, address),
 								   address.certificate,
-								   alpn);
+								   true, alpn);
 
 #ifdef HAVE_NGHTTP2
 		if (!address.http2) {

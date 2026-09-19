@@ -300,7 +300,8 @@ try {
 	if (url.ssl)
 		socket_filter = ssl_client_factory.Create(event_loop,
 							  GetHostWithoutPort(*pool, url),
-							  nullptr, SslClientAlpn::HTTP_2);
+							  nullptr, true,
+							  SslClientAlpn::HTTP_2);
 
 	auto fsp = std::make_unique<FilteredSocket>(event_loop,
 						    std::move(fd), FdType::FD_TCP,

@@ -130,6 +130,10 @@ SslClientFactory::SslClientFactory(const SslClientConfig &config)
 
 	SSL_CTX_set_ex_data(ctx.get(), idx, this);
 
+	/* load the trust store for Create(verify=true) */
+	if (SSL_CTX_set_default_verify_paths(ctx.get()) != 1)
+		throw SslError("SSL_CTX_set_default_verify_paths() failed");
+
 	if (!config.cert_key.empty()) {
 		certs = std::make_unique<SslClientCerts>(config.cert_key);
 		SSL_CTX_set_client_cert_cb(ctx.get(), ClientCertCallback);
@@ -142,6 +146,7 @@ SocketFilterPtr
 SslClientFactory::Create(EventLoop &event_loop,
 			 const char *hostname,
 			 const char *certificate,
+			 bool verify,
 			 SslClientAlpn alpn)
 {
 	UniqueSSL ssl(SSL_new(ctx.get()));
@@ -164,8 +169,17 @@ SslClientFactory::Create(EventLoop &event_loop,
 
 	SSL_set_connect_state(ssl.get());
 
-	if (hostname != nullptr)
+	if (verify)
+		SSL_set_verify(ssl.get(), SSL_VERIFY_PEER, nullptr);
+
+	if (hostname != nullptr) {
 		SSL_set_tlsext_host_name(ssl.get(), hostname);
+
+		/* check that the server certificate was issued for
+		   this host name */
+		if (verify && SSL_set1_host(ssl.get(), hostname) != 1)
+			throw SslError("SSL_set1_host() failed");
+	}
 
 	if (certificate != nullptr) {
 		const auto *c = certs != nullptr

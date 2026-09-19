@@ -343,7 +343,7 @@ try {
 
 		socket_filter = ssl_client_factory.Create(event_loop,
 							  GetHostWithoutPort(*pool, url),
-							  nullptr, alpn);
+							  nullptr, true, alpn);
 	}
 
 	std::unique_ptr<FilteredSocket> fsp;

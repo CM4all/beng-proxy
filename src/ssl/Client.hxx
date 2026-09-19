@@ -33,10 +33,13 @@ public:
 	 *
 	 * @param certificate the name of the client certificate to be
 	 * used
+	 * @param verify verify the server certificate and check that
+	 * it was issued for #hostname?
 	 */
 	SocketFilterPtr Create(EventLoop &event_loop,
 			       const char *hostname,
 			       const char *certificate,
+			       bool verify,
 			       SslClientAlpn alpn=SslClientAlpn::NONE);
 
 private:

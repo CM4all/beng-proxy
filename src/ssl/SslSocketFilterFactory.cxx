@@ -12,11 +12,12 @@ SslSocketFilterParams::AppendFilterId(StringBuilder &b) const
 	if (host != nullptr)
 		b.Append(std::string_view{host});
 
-	/* the client certificate and the ALPN setting determine the
-	   identity of the TLS connection, and therefore they need to
-	   be part of the identifier; without them, a connection which
-	   was authenticated with one certificate could be reused for
-	   a request which specifies a different certificate */
+	/* the client certificate, the "verify" flag and the ALPN
+	   setting determine the identity of the TLS connection, and
+	   therefore they need to be part of the identifier; without
+	   them, a connection which was authenticated with one
+	   certificate could be reused for a request which specifies a
+	   different certificate */
 
 	if (certificate != nullptr) {
 		b.Append('/');
@@ -24,6 +25,9 @@ SslSocketFilterParams::AppendFilterId(StringBuilder &b) const
 	}
 
 	using std::string_view_literals::operator""sv;
+
+	if (!verify)
+		b.Append("|noverify"sv);
 
 	switch (alpn) {
 	case SslClientAlpn::NONE:
@@ -45,6 +49,7 @@ SslSocketFilterFactory::CreateFilter()
 	return ssl_client_factory.Create(event_loop,
 					 host.empty() ? nullptr : host.c_str(),
 					 certificate.empty() ? nullptr : certificate.c_str(),
+					 verify,
 					 alpn);
 }
 
@@ -52,5 +57,6 @@ SocketFilterFactoryPtr
 SslSocketFilterParams::CreateFactory() const noexcept
 {
 	return std::make_unique<SslSocketFilterFactory>(event_loop, ssl_client_factory,
-							host, certificate, alpn);
+							host, certificate,
+							verify, alpn);
 }
