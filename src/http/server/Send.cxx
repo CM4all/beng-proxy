@@ -33,6 +33,9 @@ HttpServerConnection::Send100Continue() noexcept
 	assert(request.read_state == Request::BODY);
 	assert(!request.expect_100_continue);
 	assert(request.send_100_continue);
+	/* this writes to the socket directly, which would overtake a
+	   UringSend of the final response headers */
+	assert(!HaveUringSend());
 
 	request.send_100_continue = false;
 
@@ -229,8 +232,10 @@ HttpServerConnection::SubmitResponse(HttpStatus status,
 #ifdef HAVE_URING
 	/* note: not with a filter, because UringSend writes to the raw
 	   socket, which would send the headers of a TLS connection in
-	   cleartext */
-	if (auto *uring_queue = socket->HasFilter()
+	   cleartext; and not with a pending "100 Continue", because
+	   that one is written by OnBufferedWrite(), which would put it
+	   after these headers */
+	if (auto *uring_queue = socket->HasFilter() || request.send_100_continue
 	    ? nullptr
 	    : socket->GetUringQueue()) {
 		assert(uring_send == nullptr);
