@@ -230,6 +230,14 @@ HttpServerConnection::HeadersFinished(bool has_more) noexcept
 		   request malformed */
 		request.SetError(HttpStatus::BAD_REQUEST, "Duplicate Host header\n");
 
+	if (const auto h = r.headers.EqualRange(upgrade_header);
+	    h.first != h.second && std::next(h.first) != h.second)
+		/* more than one "Upgrade" header is equivalent to a
+		   list value; one of them would survive the Remove()
+		   below and make everybody downstream treat this as
+		   an upgrade request */
+		request.SetError(HttpStatus::BAD_REQUEST, "Duplicate Upgrade header\n");
+
 	request.expect_100_continue = false;
 	if (const char *const expect = r.headers.Remove(expect_header);
 	    expect != nullptr) {
