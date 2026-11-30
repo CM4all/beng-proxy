@@ -24,14 +24,20 @@
 #include "util/StringCompare.hxx"
 #include "util/StringSplit.hxx"
 #include "util/StringStrip.hxx"
+#include "util/StringVerify.hxx"
 #include "util/CharUtil.hxx"
 
 #include <sodium.h>
+
+#include <algorithm> // for std::find_if
+#include <string_view>
 
 #include <assert.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+
+using std::string_view_literals::operator""sv;
 
 static void
 DispatchUnauthorized(Request &request2) noexcept
@@ -43,45 +49,50 @@ DispatchUnauthorized(Request &request2) noexcept
 			       "Unauthorized");
 }
 
-static char *
-FindWhitespace(char *s) noexcept
+/**
+ * Control characters have no place in credentials; a NUL byte in
+ * particular would make the comparison below match a shorter line.
+ */
+static constexpr bool
+IsValidCredentialChar(char ch) noexcept
 {
-	for (; *s != 0; ++s)
-		if (IsWhitespaceFast(*s))
-			return s;
-
-	return nullptr;
+	return !IsNonPrintableASCII(ch) && ch != 0x7f;
 }
 
-static const char *
-CheckUsername(const char *s, std::string_view user) noexcept
+/**
+ * If the given line is "user:hash", return the hash.
+ *
+ * @return the password hash or a nullptr #string_view
+ */
+static std::string_view
+CheckUsername(std::string_view line, std::string_view user) noexcept
 {
-	const char *t = StringAfterPrefixIgnoreCase(s, user);
-	if (t == nullptr || *t != ':')
-		return nullptr;
+	auto hash = StringAfterPrefixIgnoreCase(line, user);
+	if (!SkipPrefix(hash, ":"sv))
+		return {};
 
-	return t + 1;
+	return hash;
 }
 
-static const char *
-FindUserPassword(char *s, std::string_view user) noexcept
+static std::string_view
+FindUserPassword(std::string_view s, std::string_view user) noexcept
 {
 	while (true) {
 		s = StripLeft(s);
-		if (*s == 0 || StringStartsWith(s, "#~"))
-			return nullptr;
+		if (s.empty() || s.starts_with("#~"sv))
+			return {};
 
-		char *end = FindWhitespace(s);
-		if (end == nullptr)
-			return nullptr;
+		const auto i = std::find_if(s.begin(), s.end(), IsWhitespaceFast);
+		if (i == s.end())
+			return {};
 
-		*end = 0;
+		const std::string_view token = s.substr(0, std::distance(s.begin(), i));
 
-		const char *password_hash = CheckUsername(s, user);
-		if (password_hash != nullptr)
+		if (const auto password_hash = CheckUsername(token, user);
+		    password_hash.data() != nullptr)
 			return password_hash;
 
-		s = end + 1;
+		s = s.substr(token.size() + 1);
 	}
 }
 
@@ -109,7 +120,9 @@ ParseBasicAuth(const char *authorization) noexcept
 		return {};
 
 	const auto [name, password] = Split({buffer, length}, ':');
-	if (password.data() == nullptr)
+	if (password.data() == nullptr ||
+	    !CheckChars(name, IsValidCredentialChar) ||
+	    !CheckChars(password, IsValidCredentialChar))
 		return {};
 
 	return std::make_pair(std::string{name}, std::string{password});
@@ -215,15 +228,11 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 			if (line.data() == nullptr)
 				break;
 
-			const auto [name, crypted_password] =
-				Split(Strip(line), ':');
-			if (crypted_password.data() == nullptr ||
-			    !StringIsEqualIgnoreCase(name, username))
-				continue;
-
-			/* crypt() needs a null-terminated string */
-			return VerifyPassword(std::string{crypted_password}.c_str(),
-					      given_password);
+			if (const auto crypted_password = CheckUsername(Strip(line), username);
+			    crypted_password.data() != nullptr)
+				/* crypt() needs a null-terminated string */
+				return VerifyPassword(std::string{crypted_password}.c_str(),
+						      given_password);
 		}
 	} catch (...) {
 	}
@@ -284,10 +293,10 @@ Request::EmulateModAuthEasy(const FileAddress &address,
 		return true;
 	}
 
-	const char *password =
-		FindUserPassword(s, basic_auth.first.c_str());
-	if (password == nullptr ||
-	    !VerifyPassword(password, basic_auth.second.c_str())) {
+	const auto password = FindUserPassword(s, basic_auth.first);
+	if (password.data() == nullptr ||
+	    !VerifyPassword(std::string{password}.c_str(),
+			    basic_auth.second.c_str())) {
 		DispatchUnauthorized(*this);
 		return true;
 	}
