@@ -246,7 +246,7 @@ private:
 		/* short expiry for negative items (because we have no
 		   inotify here) */
 		// TODO watch the parent directory
-		if (_error == ENOENT)
+		if (_error == ENOENT && !IsDisabled())
 			cache.SetExpiresSoon(*this, std::chrono::seconds{1});
 
 		/* if this error happened during statx(), then we have
@@ -561,6 +561,7 @@ FdCache::Get(FileDescriptor directory,
 inline void
 FdCache::SetExpiresSoon(Item &item, Event::Duration expiry) noexcept
 {
+	assert(!item.IsDisabled());
 	assert(!chronological_list.empty());
 	assert(IsShuttingDown() != expire_timer.IsPending());
 
