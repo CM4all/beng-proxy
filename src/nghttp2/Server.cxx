@@ -213,6 +213,33 @@ public:
 		return request->OnStreamCloseCallback(error_code);
 	}
 
+	int OnFrameNotSendCallback() noexcept {
+		/* the library discarded our response; cancel the
+		   stream and destroy this request, because nobody is
+		   left who would ever finish it */
+		nghttp2_submit_rst_stream(connection.session.get(),
+					  NGHTTP2_FLAG_NONE,
+					  id, NGHTTP2_INTERNAL_ERROR);
+		DeferWrite();
+		Destroy();
+		return 0;
+	}
+
+	static int OnFrameNotSendCallback(nghttp2_session *session,
+					  const nghttp2_frame *frame,
+					  int, void *) noexcept {
+		if (frame->hd.type != NGHTTP2_HEADERS)
+			return 0;
+
+		auto *request = (Request *)
+			nghttp2_session_get_stream_user_data(session,
+							     frame->hd.stream_id);
+		if (request == nullptr)
+			return 0;
+
+		return request->OnFrameNotSendCallback();
+	}
+
 	int OnSpecialHeader(std::string_view name, std::string_view value) noexcept;
 	int OnHttpHeader(std::string_view name, std::string_view value) noexcept;
 	int OnHeaderCallback(std::string_view name, std::string_view value) noexcept;
@@ -722,9 +749,15 @@ ServerConnection::Request::SendResponse(HttpStatus status,
 		dpp = &dp;
 	}
 
-	nghttp2_submit_response(connection.session.get(), id,
-				hdrs.data(), hdrs.size(),
-				dpp);
+	if (nghttp2_submit_response(connection.session.get(), id,
+				    hdrs.data(), hdrs.size(),
+				    dpp) != 0) {
+		/* the library refused the response; nobody is left who
+		   would ever finish this request */
+		Destroy();
+		return;
+	}
+
 	DeferWrite();
 }
 
@@ -755,6 +788,8 @@ ServerConnection::ServerConnection(struct pool &_pool,
 							     OnFrameRecvCallback);
 	nghttp2_session_callbacks_set_on_frame_send_callback(callbacks.get(),
 							     OnFrameSendCallback);
+	nghttp2_session_callbacks_set_on_frame_not_send_callback(callbacks.get(),
+								 Request::OnFrameNotSendCallback);
 	nghttp2_session_callbacks_set_on_stream_close_callback(callbacks.get(),
 							       Request::OnStreamCloseCallback);
 	nghttp2_session_callbacks_set_on_header_callback(callbacks.get(),
