@@ -10,6 +10,8 @@
 #include "http/IncomingRequest.hxx"
 #include "http/Status.hxx"
 #include "http/server/Handler.hxx"
+#include "istream/DelayedIstream.hxx"
+#include "istream/UnusedPtr.hxx"
 #include "memory/SlicePool.hxx"
 #include "event/SocketEvent.hxx"
 #include "event/FineTimerEvent.hxx"
@@ -134,11 +136,26 @@ private:
 	}
 };
 
+/**
+ * Records a Cancel() call and whether the connection was already
+ * closed at that point.
+ */
 struct CancelRecorder final : Cancellable {
+	const bool &connection_closed;
+
 	bool canceled = false;
+
+	/**
+	 * Only valid if #canceled is set.
+	 */
+	bool after_connection_closed;
+
+	explicit CancelRecorder(const bool &_connection_closed) noexcept
+		:connection_closed(_connection_closed) {}
 
 	void Cancel() noexcept override {
 		canceled = true;
+		after_connection_closed = connection_closed;
 	}
 };
 
@@ -160,16 +177,35 @@ struct ServerResult {
 	/**
 	 * Was the pending request canceled?
 	 */
-	CancelRecorder request_cancel;
+	CancelRecorder request_cancel{connection_closed};
+
+	/**
+	 * Was the response body closed?
+	 */
+	CancelRecorder response_body_cancel{connection_closed};
 };
 
-/**
- * Holds every request it receives; it never generates a response.
- */
 class TestServerConnection final
 	: HttpServerConnectionHandler, HttpServerRequestHandler
 {
+public:
+	enum class Mode {
+		/**
+		 * Hold the request; never generate a response.
+		 */
+		HOLD,
+
+		/**
+		 * Respond right away with a body which never becomes
+		 * ready.
+		 */
+		RESPOND,
+	};
+
+private:
 	ServerResult &result;
+
+	const Mode mode;
 
 	const StaticSocketAddress address;
 
@@ -180,8 +216,8 @@ class TestServerConnection final
 public:
 	TestServerConnection(struct pool &pool, EventLoop &event_loop,
 			     UniqueSocketDescriptor &&fd,
-			     ServerResult &_result) noexcept
-		:result(_result), address(fd.GetLocalAddress()),
+			     ServerResult &_result, Mode _mode) noexcept
+		:result(_result), mode(_mode), address(fd.GetLocalAddress()),
 		 connection(pool,
 			    UniquePoolPtr<FilteredSocket>::Make(pool, event_loop,
 								std::move(fd),
@@ -193,12 +229,25 @@ public:
 	}
 
 	/* virtual methods from class HttpServerRequestHandler */
-	void HandleHttpRequest(IncomingHttpRequest &,
+	void HandleHttpRequest(IncomingHttpRequest &request,
 			       const StopwatchPtr &,
 			       CancellablePointer &cancel_ptr) noexcept override {
 		++result.n_requests;
 
-		cancel_ptr = result.request_cancel;
+		switch (mode) {
+		case Mode::HOLD:
+			cancel_ptr = result.request_cancel;
+			break;
+
+		case Mode::RESPOND:
+			auto [body, control] =
+				istream_delayed_new(*request.pool,
+						    connection.GetEventLoop());
+			control.cancel_ptr = result.response_body_cancel;
+			request.SendResponse(HttpStatus::OK, {},
+					     std::move(body));
+			break;
+		}
 	}
 
 	/* virtual methods from class HttpServerConnectionHandler */
@@ -245,7 +294,8 @@ TEST(NgHttp2Server, TerminatedSession)
 
 	ServerResult result;
 	new TestServerConnection(instance.root_pool, instance.event_loop,
-				 std::move(server_fd), result);
+				 std::move(server_fd), result,
+				 TestServerConnection::Mode::HOLD);
 
 	FakeClient client{instance.event_loop, std::move(client_fd)};
 
@@ -260,6 +310,45 @@ TEST(NgHttp2Server, TerminatedSession)
 	EXPECT_EQ(result.n_requests, 1u);
 	EXPECT_TRUE(result.connection_closed);
 	EXPECT_TRUE(result.request_cancel.canceled);
+	EXPECT_FALSE(result.connection_error);
+	EXPECT_TRUE(client.eof);
+
+	delete result.connection;
+}
+
+/**
+ * A response which the library discards because the session is being
+ * terminated must destroy the request, closing its response body.
+ */
+TEST(NgHttp2Server, ResponseNotSent)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	ServerResult result;
+	new TestServerConnection(instance.root_pool, instance.event_loop,
+				 std::move(server_fd), result,
+				 TestServerConnection::Mode::RESPOND);
+
+	FakeClient client{instance.event_loop, std::move(client_fd)};
+
+	/* the response is submitted while the protocol error is still
+	   in the socket buffer; the session is terminated before the
+	   response HEADERS frame is serialized */
+	client.SendRequest();
+	client.SendMalformedFrame();
+
+	instance.event_loop.Run();
+
+	EXPECT_EQ(result.n_requests, 1u);
+	EXPECT_TRUE(result.response_body_cancel.canceled);
+
+	/* the discarded response destroyed the request; without that,
+	   it would stay until the connection is closed */
+	EXPECT_FALSE(result.response_body_cancel.after_connection_closed);
+
+	EXPECT_TRUE(result.connection_closed);
 	EXPECT_FALSE(result.connection_error);
 	EXPECT_TRUE(client.eof);
 
