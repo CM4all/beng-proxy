@@ -60,9 +60,10 @@ Request::DispatchErrdocResponse(std::span<const std::byte> error_document)
 	   original resource, not for the error document */
 	CancelChainAndTransformations();
 
-	/* submit the error document which we just received */
-	co_return PendingResponse(response->status,
-				  ForwardResponseHeaders(response->status,
+	/* submit the error document which we just received, but keep
+	   the status of the failed request */
+	co_return PendingResponse(co_response->status,
+				  ForwardResponseHeaders(co_response->status,
 							 std::move(response->headers).ToMap(pool),
 							 nullptr, nullptr,
 							 t.response_header_forward),

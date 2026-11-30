@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.4) unstable; urgency=low
 
+  * bp: keep the original status when sending an error document
   * bp: fix memory leak in CSS "style" attribute rewriting
   * http_server: fix assertion failure after request header timeout
   * http_server: reject duplicate Content-Length and Transfer-Encoding headers
