@@ -62,6 +62,12 @@ class WidgetRequest final
 	 */
 	HttpStatus previous_status = {};
 
+	/**
+	 * Was a transformation applied already?  Only the widget
+	 * server's own response may select a view.
+	 */
+	bool transformed = false;
+
 	Widget &widget;
 	const char *const lookup_id = nullptr;
 
@@ -474,6 +480,8 @@ WidgetRequest::TransformResponse(HttpStatus status,
 				 StringMap &&headers, UnusedIstreamPtr body,
 				 const Transformation &t) noexcept
 {
+	transformed = true;
+
 	const char *p = headers.Get(content_encoding_header);
 	if (p != nullptr && !StringIsEqual(p, "identity")) {
 		body.Clear();
@@ -650,15 +658,19 @@ WidgetRequest::OnHttpResponse(HttpStatus status, StringMap &&headers,
 	if (content_type != nullptr)
 		headers.Set(pool, content_type_header, content_type);
 
-	/* select a new view? */
+	/* select a new view?  only from the widget server's own
+	   response; a filter which echoes the header back would
+	   restart the transformation chain over and over */
 
-	try {
-		UpdateView(headers);
-	} catch (...) {
-		body.Clear();
+	if (!transformed) {
+		try {
+			UpdateView(headers);
+		} catch (...) {
+			body.Clear();
 
-		DispatchError(std::current_exception());
-		return;
+			DispatchError(std::current_exception());
+			return;
+		}
 	}
 
 	if (widget.session_save_pending &&

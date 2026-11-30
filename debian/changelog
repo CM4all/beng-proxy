@@ -4,6 +4,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * bp: fix memory leak in CSS "style" attribute rewriting
   * bp: fix assertion failure in the file descriptor cache after a flush
   * bp: fix use-after-free bug with inotify in the file descriptor cache
+  * widget: evaluate the view header only from the widget server response
   * http_server: fix assertion failure after request header timeout
   * http_server: reject duplicate Content-Length and Transfer-Encoding headers
   * http_server: send "100 Continue" before the response headers with io_uring
