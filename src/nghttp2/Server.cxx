@@ -907,7 +907,16 @@ ServerConnection::OnInvalidFrameReceivedCallback([[maybe_unused]] const nghttp2_
 BufferedResult
 ServerConnection::OnBufferedData()
 {
-	return ReceiveFromSocketBuffer(session.get(), *socket);
+	const auto result = ReceiveFromSocketBuffer(session.get(), *socket);
+
+	if (result != BufferedResult::DESTROYED && IsSessionDone(session.get())) {
+		/* the library has terminated this session; close the
+		   connection, destroying all remaining requests */
+		handler.HttpConnectionClosed();
+		return BufferedResult::DESTROYED;
+	}
+
+	return result;
 }
 
 bool
@@ -921,7 +930,16 @@ ServerConnection::OnBufferedClosed() noexcept
 bool
 ServerConnection::OnBufferedWrite()
 {
-	return OnSocketWrite(session.get(), *socket);
+	if (!OnSocketWrite(session.get(), *socket))
+		return false;
+
+	if (IsSessionDone(session.get())) {
+		/* the terminating GOAWAY has been flushed */
+		handler.HttpConnectionClosed();
+		return false;
+	}
+
+	return true;
 }
 
 void

@@ -20,4 +20,13 @@ SendToBuffer(FilteredSocket &socket, std::span<const std::byte> src) noexcept;
 bool
 OnSocketWrite(nghttp2_session *session, FilteredSocket &socket);
 
+/**
+ * Has the library finished with this session, i.e. does it want
+ * neither to read nor to write anything?  Then the connection is
+ * dead and the caller shall close it.
+ */
+[[gnu::pure]]
+bool
+IsSessionDone(nghttp2_session *session) noexcept;
+
 } // namespace NgHttp2

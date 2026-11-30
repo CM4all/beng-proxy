@@ -56,4 +56,11 @@ OnSocketWrite(nghttp2_session *session, FilteredSocket &socket)
 	return true;
 }
 
+bool
+IsSessionDone(nghttp2_session *session) noexcept
+{
+	return nghttp2_session_want_read(session) == 0 &&
+		nghttp2_session_want_write(session) == 0;
+}
+
 } // namespace NgHttp2
