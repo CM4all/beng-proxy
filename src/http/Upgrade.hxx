@@ -27,6 +27,25 @@ bool
 http_is_upgrade(const StringMap &headers) noexcept;
 
 /**
+ * Is this a protocol we are willing to upgrade to?  Only WebSocket is
+ * supported; forwarding another protocol (e.g. "h2c") would turn the
+ * connection into a tunnel which carries requests past our
+ * per-request policy.
+ */
+[[gnu::pure]]
+bool
+http_is_supported_upgrade(const char *upgrade) noexcept;
+
+/**
+ * Does this request ask for a protocol upgrade we support?  More than
+ * one "Upgrade" header is equivalent to a list value, which is not
+ * supported.
+ */
+[[gnu::pure]]
+bool
+http_is_supported_upgrade(const StringMap &headers) noexcept;
+
+/**
  * Does the "Upgrade" header exist?
  */
 [[gnu::pure]]
