@@ -1619,7 +1619,7 @@ HttpClient::HttpClient(struct pool &_pool, struct pool &_caller_pool,
 
 	/* headers */
 
-	const bool upgrade = body && http_is_upgrade(headers);
+	const bool upgrade = body && http_is_supported_upgrade(headers);
 	request.upgrade = upgrade;
 	if (upgrade) {
 		/* forward hop-by-hop headers requesting the protocol
@@ -1627,8 +1627,8 @@ HttpClient::HttpClient(struct pool &_pool, struct pool &_caller_pool,
 		header_write(headers2, "connection", "upgrade");
 
 		const char *value = headers.Get(upgrade_header);
-		if (value != nullptr)
-			header_write(headers2, "upgrade", value);
+		assert(value != nullptr);
+		header_write(headers2, "upgrade", value);
 
 		/* the bytes following the request headers are not a
 		   request body; withhold them until the server has

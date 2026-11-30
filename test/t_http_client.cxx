@@ -210,7 +210,7 @@ struct HttpClientFactory {
 		return NewForkWrite(event_loop,
 				    "HTTP/1.1 101 Switching Protocols\r\n"
 				    "connection: upgrade\r\n"
-				    "upgrade: foo\r\n"
+				    "upgrade: websocket\r\n"
 				    "\r\n"sv);
 	}
 
@@ -664,7 +664,7 @@ TEST(HttpClientLateInput, Upgrade101AfterClose)
 	Context c{instance};
 
 	StringMap request_headers;
-	request_headers.Add(*c.pool, upgrade_header, "foo");
+	request_headers.Add(*c.pool, upgrade_header, "websocket");
 
 	auto request_body = istream_delayed_new(*c.pool, c.event_loop);
 	request_body.second.cancel_ptr = nullptr;

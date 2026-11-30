@@ -264,7 +264,7 @@ forward_request_headers(AllocatorPtr alloc, const StringMap &src,
 			const char *has_session,
 			const char *host_and_port, const char *uri) noexcept
 {
-	const bool is_upgrade = with_body && http_is_upgrade(src);
+	const bool is_upgrade = with_body && http_is_supported_upgrade(src);
 
 	StringMap dest;
 
