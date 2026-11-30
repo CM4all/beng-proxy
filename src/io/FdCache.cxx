@@ -228,6 +228,11 @@ private:
 	 * discard it.
 	 */
 	void RegisterInotify() noexcept {
+		if (IsDisabled())
+			/* this item is not in the cache anymore; a
+			   watch would only fire on an unlinked item */
+			return;
+
 		if (IsDirectory()) {
 			/* IN_MOVE_SELF means the inode itself has
 			   been moved */
@@ -614,6 +619,9 @@ FdCache::Item::OnInotify([[maybe_unused]] unsigned mask,
 			 [[maybe_unused]] const char *name) noexcept
 {
 	assert(!IsWatching()); // it's oneshot
+	/* RegisterInotify() skips disabled items and Disable() removes
+	   the watch, so this item must still be linked */
+	assert(!IsDisabled());
 
 	IntrusiveListHook::unlink();
 	IntrusiveHashSetHook::unlink();
