@@ -152,6 +152,27 @@ executable('run_http_server',
   ])
 
 if libnghttp2.found()
+  test(
+    'TestNgHttp2Server',
+    executable(
+      'TestNgHttp2Server',
+      'TestNgHttp2Server.cxx',
+      '../src/net/PToString.cxx',
+      '../src/net/InterfaceNameCache.cxx',
+      '../src/http/IncomingRequest.cxx',
+      include_directories: inc,
+      dependencies: [
+        gtest,
+        fmt_dep,
+        test_instance_dep,
+        nghttp2_server_dep,
+        putil_dep,
+        istream_dep,
+        socket_dep,
+      ],
+    ),
+  )
+
   executable(
     'RunNgHttp2Server',
     'RunNgHttp2Server.cxx',
