@@ -16,6 +16,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * nghttp2/server: destroy the request if its response is not sent
   * stock: fix two crash bugs
   * fs: fix crash when a released connection is destroyed in the data handler
+  * spawn: disallow socketcall() in syscall filter on i386
   * was: fix crash when the NO_DATA response handler reuses the connection
   * zeroconf: fix error "Failed to commit Avahi service group: Is empty"
   * zeroconf: reject NaN weights
