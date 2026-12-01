@@ -931,3 +931,4 @@ endif
 subdir('libcommon/test/sodium')
 subdir('libcommon/test/stock')
 subdir('libcommon/test/was')
+subdir('libcommon/test/lib/avahi')
