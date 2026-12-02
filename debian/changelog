@@ -12,6 +12,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * http_server: reject duplicate "Upgrade" request headers
   * http_client: upgrade only to WebSocket
   * nghttp2/client: verify the request URI
+  * nghttp2/client: fix use-after-free bug when a response body is aborted
   * nghttp2/server: close the connection when the library terminated the session
   * nghttp2/server: destroy the request if its response is not sent
   * stock: fix two crash bugs

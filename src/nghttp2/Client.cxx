@@ -239,9 +239,11 @@ private:
 		assert(response_body_control != nullptr);
 
 		Consume(response_body_control->GetAvailable());
-		response_body_control->DestroyError(std::move(e));
+
+		auto *rbc = response_body_control;
 		response_body_control = nullptr;
 		Destroy();
+		rbc->DestroyError(std::move(e));
 	}
 
 	nghttp2_data_provider MakeRequestDataProvider(UnusedIstreamPtr &&istream) noexcept {
