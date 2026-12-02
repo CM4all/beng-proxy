@@ -8,8 +8,10 @@
 #include "nghttp2/Util.hxx"
 #include "fs/FilteredSocket.hxx"
 #include "http/Method.hxx"
+#include "istream/Sink.hxx"
 #include "istream/UnusedPtr.hxx"
 #include "istream/istream_string.hxx"
+#include "pool/Ptr.hxx"
 #include "event/SocketEvent.hxx"
 #include "event/FineTimerEvent.hxx"
 #include "net/SocketPair.hxx"
@@ -51,6 +53,16 @@ public:
 		 * "100 Continue" followed by the final "200 OK".
 		 */
 		INFORMATIONAL,
+
+		/**
+		 * "200 OK" with a body, followed by RST_STREAM.
+		 */
+		RST_AFTER_BODY,
+
+		/**
+		 * "200 OK" with a body, then the connection is closed.
+		 */
+		CLOSE_AFTER_BODY,
 	};
 
 private:
@@ -61,6 +73,11 @@ private:
 	nghttp2_session *session;
 
 	SocketEvent event;
+
+	/**
+	 * Shut down the socket after the current send?
+	 */
+	bool shutdown_pending = false;
 
 public:
 	/**
@@ -78,6 +95,8 @@ public:
 		nghttp2_session_callbacks_set_send_callback(callbacks, SendCallback);
 		nghttp2_session_callbacks_set_on_frame_recv_callback(callbacks,
 								     OnFrameRecvCallback);
+		nghttp2_session_callbacks_set_on_frame_send_callback(callbacks,
+								     OnFrameSendCallback);
 
 		nghttp2_session_server_new(&session, callbacks, this);
 		nghttp2_session_callbacks_del(callbacks);
@@ -100,6 +119,8 @@ private:
 	void SubmitResponse(int32_t stream_id) noexcept {
 		switch (mode) {
 		case Mode::TRAILER:
+		case Mode::RST_AFTER_BODY:
+		case Mode::CLOSE_AFTER_BODY:
 			{
 				const nghttp2_nv nv[] = {
 					NgHttp2::MakeNv(":status"sv, "200"sv),
@@ -163,6 +184,11 @@ private:
 						 nbytes);
 
 		nghttp2_session_send(session);
+
+		if (shutdown_pending) {
+			shutdown_pending = false;
+			socket.ShutdownWrite();
+		}
 	}
 
 	static ssize_t SendCallback(nghttp2_session *, const uint8_t *data,
@@ -184,25 +210,63 @@ private:
 		return s.OnFrameRecv(*frame);
 	}
 
+	/**
+	 * Abort the stream after the DATA frame has been sent, so the
+	 * client has a response body when the error arrives.
+	 */
+	static int OnFrameSendCallback(nghttp2_session *session,
+				       const nghttp2_frame *frame,
+				       void *user_data) noexcept {
+		auto &s = *(FakeServer *)user_data;
+
+		if (frame->hd.type != NGHTTP2_DATA)
+			return 0;
+
+		switch (s.mode) {
+		case Mode::TRAILER:
+		case Mode::INFORMATIONAL:
+			break;
+
+		case Mode::RST_AFTER_BODY:
+			nghttp2_submit_rst_stream(session, NGHTTP2_FLAG_NONE,
+						  frame->hd.stream_id,
+						  NGHTTP2_INTERNAL_ERROR);
+			break;
+
+		case Mode::CLOSE_AFTER_BODY:
+			s.shutdown_pending = true;
+			break;
+		}
+
+		return 0;
+	}
+
 	static ssize_t ReadCallback(nghttp2_session *session, int32_t stream_id,
 				    uint8_t *buf, size_t length,
 				    uint32_t *data_flags,
-				    nghttp2_data_source *, void *) noexcept {
+				    nghttp2_data_source *,
+				    void *user_data) noexcept {
+		auto &s = *(FakeServer *)user_data;
+
 		if (length < response_body.size())
 			return NGHTTP2_ERR_CALLBACK_FAILURE;
 
 		std::copy(response_body.begin(), response_body.end(),
 			  (char *)buf);
 
-		/* NO_END_STREAM because the trailer HEADERS frame
-		   terminates the stream */
+		/* NO_END_STREAM because the stream is terminated by
+		   the trailer HEADERS frame, by RST_STREAM or by
+		   closing the connection */
 		*data_flags = NGHTTP2_DATA_FLAG_EOF|NGHTTP2_DATA_FLAG_NO_END_STREAM;
 
-		const nghttp2_nv nv[] = {
-			NgHttp2::MakeNv("x-trailer"sv, "foo"sv),
-		};
+		if (s.mode == Mode::TRAILER) {
+			const nghttp2_nv nv[] = {
+				NgHttp2::MakeNv("x-trailer"sv, "foo"sv),
+			};
 
-		nghttp2_submit_trailer(session, stream_id, nv, std::size(nv));
+			nghttp2_submit_trailer(session, stream_id,
+					       nv, std::size(nv));
+		}
 
 		return response_body.size();
 	}
@@ -223,6 +287,29 @@ public:
 };
 
 /**
+ * Destroys the #ClientConnection when it is closed, like
+ * NgHttp2::Stock::Item does; #BufferedSocket requires its handler to
+ * do that.
+ */
+class OwningConnectionHandler final : public NgHttp2::ConnectionHandler {
+public:
+	std::unique_ptr<NgHttp2::ClientConnection> connection;
+
+	std::exception_ptr error;
+	bool closed = false;
+
+	void OnNgHttp2ConnectionError(std::exception_ptr &&e) noexcept override {
+		error = std::move(e);
+		connection.reset();
+	}
+
+	void OnNgHttp2ConnectionClosed() noexcept override {
+		closed = true;
+		connection.reset();
+	}
+};
+
+/**
  * Counts the number of OnHttpResponse() invocations; invoking it more
  * than once is a bug.
  */
@@ -237,6 +324,69 @@ struct CountingHttpResponseHandler final : RecordingHttpResponseHandler {
 		RecordingHttpResponseHandler::OnHttpResponse(_status,
 							     std::move(_headers),
 							     std::move(_body));
+	}
+};
+
+/**
+ * Releases its pool reference as soon as the response body has
+ * arrived, so that the response body #Istream holds the last one;
+ * destroying that #Istream then frees the memory which contains the
+ * request.  This is what the #HttpCache pass-through does.
+ */
+class PoolReleasingResponseHandler final
+	: public HttpResponseHandler, IstreamSink
+{
+	PoolPtr pool;
+
+	EventLoop &event_loop;
+
+public:
+	std::exception_ptr error, body_error;
+	bool have_response = false, body_eof = false;
+
+	PoolReleasingResponseHandler(struct pool &parent_pool,
+				     EventLoop &_event_loop) noexcept
+		:pool(pool_new_libc(&parent_pool, "request")),
+		 event_loop(_event_loop) {}
+
+	struct pool &GetPool() const noexcept {
+		return *pool;
+	}
+
+	/* virtual methods from class HttpResponseHandler */
+	void OnHttpResponse(HttpStatus, StringMap &&,
+			    UnusedIstreamPtr _body) noexcept override {
+		have_response = true;
+
+		if (_body)
+			SetInput(std::move(_body));
+
+		pool.reset();
+	}
+
+	void OnHttpError(std::exception_ptr _error) noexcept override {
+		error = std::move(_error);
+		pool.reset();
+		event_loop.Break();
+	}
+
+	/* virtual methods from class IstreamHandler */
+	std::size_t OnData(std::span<const std::byte>) noexcept override {
+		/* leave the data in the buffer, so the abort has to
+		   account for it */
+		return 0;
+	}
+
+	void OnEof() noexcept override {
+		ClearInput();
+		body_eof = true;
+		event_loop.Break();
+	}
+
+	void OnError(std::exception_ptr &&_error) noexcept override {
+		ClearInput();
+		body_error = std::move(_error);
+		event_loop.Break();
 	}
 };
 
@@ -405,4 +555,60 @@ TEST(NgHttp2Client, MalformedUri)
 	EXPECT_EQ(handler.n_responses, 1u);
 	EXPECT_EQ(handler.status, HttpStatus::OK);
 	EXPECT_EQ(server.n_requests, 1u);
+}
+
+/**
+ * The stream is aborted while the response body is being received.
+ * The request must be destroyed before the error is delivered,
+ * because delivering it frees the pool which contains the request.
+ */
+static void
+TestAbortDuringResponseBody(FakeServer::Mode mode)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	FakeServer server{instance.event_loop, std::move(server_fd), mode};
+
+	OwningConnectionHandler connection_handler;
+	connection_handler.connection =
+		std::make_unique<NgHttp2::ClientConnection>(
+			std::make_unique<FilteredSocket>(instance.event_loop,
+							 std::move(client_fd),
+							 FdType::FD_SOCKET),
+			connection_handler);
+
+	PoolReleasingResponseHandler handler{instance.root_pool,
+					     instance.event_loop};
+
+	{
+		const AllocatorPtr alloc{handler.GetPool()};
+
+		StringMap request_headers;
+		request_headers.Add(alloc, "host", "localhost");
+
+		CancellablePointer cancel_ptr;
+		connection_handler.connection->SendRequest(alloc, nullptr,
+							   HttpMethod::GET, "/",
+							   std::move(request_headers), {},
+							   handler, cancel_ptr);
+	}
+
+	instance.event_loop.Run();
+
+	EXPECT_TRUE(handler.have_response);
+	EXPECT_FALSE(handler.error);
+	EXPECT_TRUE(handler.body_error);
+	EXPECT_FALSE(handler.body_eof);
+}
+
+TEST(NgHttp2Client, ResetDuringResponseBody)
+{
+	TestAbortDuringResponseBody(FakeServer::Mode::RST_AFTER_BODY);
+}
+
+TEST(NgHttp2Client, CloseDuringResponseBody)
+{
+	TestAbortDuringResponseBody(FakeServer::Mode::CLOSE_AFTER_BODY);
 }
