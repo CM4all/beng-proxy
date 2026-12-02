@@ -518,7 +518,12 @@ test_length_too_small(PoolPtr pool, Context *c)
 
 	c->event_loop.Run();
 
-	assert(c->aborted);
+	assert(c->aborted ||
+	       /* TODO the overrun is caught during header parsing only
+		  if the script's write arrives in one chunk; else the
+		  response has already been submitted and it is reported
+		  on the response body */
+	       c->body_abort);
 }
 
 static void
