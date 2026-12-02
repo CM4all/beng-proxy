@@ -186,7 +186,10 @@ CgroupMemoryThrottle::Enqueue(EnqueueCallback _callback, CancellablePointer &can
 
 	assert(limit > 0);
 
-	if (!IsUnderHeavyPressure()) {
+	/* if others are already waiting, this one needs to wait as
+	   well; else it would overtake them and defeat the hysteresis
+	   implemented by OnRetryWaitingTimer() */
+	if (waiting.empty() && !IsUnderHeavyPressure()) {
 		next_spawn_service.Enqueue(_callback, cancel_ptr);
 		return;
 	}
@@ -204,8 +207,12 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		// all waiters were canceled
 		return;
 
-	if (IsUnderHeavyPressure()) {
-		// still under pressure - try again later
+	if (IsUnderLightPressure()) {
+		/* still under pressure - try again later; we wait for
+		   the "light" threshold so we don't resume spawning
+		   while the handler is still shutting down processes,
+		   just to exceed the "heavy" threshold again right
+		   away */
 		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
 		return;
 	}
