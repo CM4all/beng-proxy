@@ -21,6 +21,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * was: fix crash when the NO_DATA response handler reuses the connection
   * zeroconf: fix error "Failed to commit Avahi service group: Is empty"
   * zeroconf: reject NaN weights
+  * certdb: print the new certificate in --debug mode
   * require GCC 14
 
  --   

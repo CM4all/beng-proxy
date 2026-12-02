@@ -370,6 +370,9 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	progress();
 
 	const auto cert = client.DownloadCertificate(account_key, order);
+	if (config.debug)
+		X509_print_fp(stderr, cert.get());
+
 	CheckCertificateNames(*cert, identifiers);
 	progress();
 
@@ -453,6 +456,9 @@ AcmeRenewCert(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	progress();
 
 	const auto cert = client.DownloadCertificate(account_key, order);
+	if (config.debug)
+		X509_print_fp(stderr, cert.get());
+
 	CheckCertificateNames(*cert, names);
 	progress();
 
