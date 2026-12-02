@@ -79,6 +79,26 @@ CgroupMemoryThrottle::GetMemoryUsage() noexcept
 	return usage;
 }
 
+uint_least64_t
+CgroupMemoryThrottle::GetSpawnReserve() noexcept
+{
+	/* the reserve gets multiplied with the elapsed time below;
+	   doing that in nanoseconds would overflow at 8 GiB, and
+	   milliseconds are precise enough here */
+	constexpr auto decay = std::chrono::duration_cast<std::chrono::milliseconds>(SPAWN_RESERVE_DECAY);
+
+	const auto now = GetEventLoop().SteadyNow();
+	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - spawn_reserve_time);
+	spawn_reserve_time = now;
+
+	if (elapsed >= decay)
+		spawn_reserve = 0;
+	else
+		spawn_reserve -= spawn_reserve * elapsed.count() / decay.count();
+
+	return spawn_reserve;
+}
+
 inline uint_least64_t
 CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) noexcept
 {
@@ -169,7 +189,9 @@ CgroupMemoryThrottle::MaybeCheckMemoryWarning() noexcept
 std::unique_ptr<ChildProcessHandle>
 CgroupMemoryThrottle::SpawnChildProcess(std::string_view name, PreparedChildProcess &&params)
 {
-	return next_spawn_service.SpawnChildProcess(name, std::move(params));
+	auto handle = next_spawn_service.SpawnChildProcess(name, std::move(params));
+	AddSpawnReserve();
+	return handle;
 }
 
 void
@@ -189,7 +211,8 @@ CgroupMemoryThrottle::Enqueue(EnqueueCallback _callback, CancellablePointer &can
 	/* if others are already waiting, this one needs to wait as
 	   well; else it would overtake them and defeat the hysteresis
 	   implemented by OnRetryWaitingTimer() */
-	if (waiting.empty() && !IsUnderHeavyPressure()) {
+	if (waiting.empty() &&
+	    GetProjectedMemoryUsage() < heavy_pressure_threshold) {
 		next_spawn_service.Enqueue(_callback, cancel_ptr);
 		return;
 	}
@@ -207,7 +230,7 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		// all waiters were canceled
 		return;
 
-	if (IsUnderLightPressure()) {
+	if (GetProjectedMemoryUsage() >= light_pressure_threshold) {
 		/* still under pressure - try again later; we wait for
 		   the "light" threshold so we don't resume spawning
 		   while the handler is still shutting down processes,

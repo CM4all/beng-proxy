@@ -19,6 +19,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * spawn: disallow socketcall() in syscall filter on i386
   * spawn: reduce the number of "memory.current" reads
   * spawn: resume spawning only after memory pressure is really over
+  * spawn: account for the memory of processes that were just spawned
   * was: fix crash when the NO_DATA response handler reuses the connection
   * zeroconf: fix error "Failed to commit Avahi service group: Is empty"
   * zeroconf: reject NaN weights

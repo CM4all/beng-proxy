@@ -38,6 +38,20 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 */
 	static constexpr Event::Duration MEMORY_USAGE_CACHE_AGE = std::chrono::milliseconds{50};
 
+	/**
+	 * The assumed memory usage of a child process that has just
+	 * been spawned [bytes].  A rough estimate, deliberately on the
+	 * high side.
+	 */
+	static constexpr uint_least64_t SPAWN_RESERVE_SIZE = 64_MiB;
+
+	/**
+	 * The time constant for the decay of #spawn_reserve, i.e. the
+	 * assumed delay until "memory.current" has caught up with a
+	 * newly spawned child process.
+	 */
+	static constexpr Event::Duration SPAWN_RESERVE_DECAY = std::chrono::seconds{2};
+
 	CgroupPressureHandler &handler;
 
 	/**
@@ -68,6 +82,19 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 */
 	uint_least64_t cached_memory_usage;
 	Event::TimePoint cached_memory_usage_expires;
+
+	/**
+	 * The total assumed memory usage of child processes which were
+	 * spawned recently and are not (fully) accounted for in
+	 * "memory.current" yet; see #SPAWN_RESERVE_SIZE.  It is added
+	 * to the measured memory usage by IsUnderPressure().
+	 */
+	uint_least64_t spawn_reserve = 0;
+
+	/**
+	 * When was #spawn_reserve last decayed?
+	 */
+	Event::TimePoint spawn_reserve_time;
 
 	/**
 	 * This timer repeats the memory pressure check periodically
@@ -146,6 +173,27 @@ private:
 	uint_least64_t GetMemoryUsage() noexcept;
 
 	/**
+	 * Apply the decay to #spawn_reserve and return its new value.
+	 */
+	uint_least64_t GetSpawnReserve() noexcept;
+
+	void AddSpawnReserve() noexcept {
+		spawn_reserve = GetSpawnReserve() + SPAWN_RESERVE_SIZE;
+	}
+
+	/**
+	 * Like GetMemoryUsage(), but adds the memory which child
+	 * processes spawned recently are expected to occupy.
+	 *
+	 * This is only for deciding whether to spawn more processes.
+	 * The decision to stop processes is made on measured memory
+	 * only.
+	 */
+	uint_least64_t GetProjectedMemoryUsage() noexcept {
+		return GetMemoryUsage() + GetSpawnReserve();
+	}
+
+	/**
 	 * Returns 0 if we're below #pressure_threshold, or the
 	 * current memory usage if we're above the threshold
 	 */
@@ -153,10 +201,6 @@ private:
 
 	uint_least64_t IsUnderLightPressure() noexcept {
 		return IsUnderPressure(light_pressure_threshold);
-	}
-
-	uint_least64_t IsUnderHeavyPressure() noexcept {
-		return IsUnderPressure(heavy_pressure_threshold);
 	}
 
 	void OnMemoryWarning(uint_least64_t memory_usage) noexcept;
