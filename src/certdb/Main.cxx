@@ -16,7 +16,6 @@
 #include "lib/openssl/Buffer.hxx"
 #include "lib/openssl/Dummy.hxx"
 #include "lib/openssl/LoadFile.hxx"
-#include "lib/openssl/Name.hxx"
 #include "lib/openssl/UniqueEVP.hxx"
 #include "lib/openssl/UniqueCertKey.hxx"
 #include "lib/openssl/Error.hxx"
@@ -103,8 +102,6 @@ LoadCertificate(const CertDatabaseConfig &db_config,
 		const char *cert_path, const char *key_path)
 {
 	const auto cert = LoadCertFile(cert_path);
-	const auto common_name = GetCommonName(*cert);
-
 	const auto key = LoadKeyFile(key_path);
 
 	const auto [wrap_key_name, wrap_key] = db_config.GetDefaultWrapKey();
@@ -119,10 +116,7 @@ LoadCertificate(const CertDatabaseConfig &db_config,
 						    wrap_key);
 	});
 
-	assert(common_name != nullptr);
-
-	fmt::print("{}: {}\n", inserted ? "insert"sv : "update"sv,
-		   common_name.c_str());
+	fmt::print("{}: {}\n", inserted ? "insert"sv : "update"sv, handle);
 	db.NotifyModified();
 }
 

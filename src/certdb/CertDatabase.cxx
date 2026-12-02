@@ -153,9 +153,16 @@ CertDatabase::LoadServerCertificate(const char *handle, const char *special,
 				    const char *key_wrap_name,
 				    const WrapKey *wrap_key)
 {
+	const auto alt_names = GetSubjectAltNames(cert);
+
+	/* certificates issued by current CAs have no common name; fall
+	   back to an altName, which is what name lookups check anyway */
 	const auto common_name = GetCommonName(cert);
-	if (common_name == nullptr)
-		throw "Certificate has no common name";
+	const char *const name = common_name != nullptr
+		? common_name.c_str()
+		: (alt_names.empty() ? nullptr : alt_names.front().c_str());
+	if (name == nullptr)
+		throw "Certificate has no name";
 
 	const auto issuer_common_name = GetIssuerCommonName(cert);
 
@@ -173,8 +180,6 @@ CertDatabase::LoadServerCertificate(const char *handle, const char *special,
 	if (key_wrap_name != nullptr)
 		key_der = wrapped = wrap_key->Encrypt(key_der);
 
-	const auto alt_names = GetSubjectAltNames(cert);
-
 	const auto not_before = FormatTime(X509_get0_notBefore(&cert));
 	if (not_before == nullptr)
 		throw "Certificate does not have a notBefore time stamp";
@@ -184,7 +189,7 @@ CertDatabase::LoadServerCertificate(const char *handle, const char *special,
 		throw "Certificate does not have a notAfter time stamp";
 
 	auto result = UpdateServerCertificate(handle, special,
-					      common_name.c_str(),
+					      name,
 					      issuer_common_name.c_str(),
 					      not_before.c_str(),
 					      not_after.c_str(),
@@ -199,10 +204,10 @@ CertDatabase::LoadServerCertificate(const char *handle, const char *special,
 	} else {
 		/* just in case a deleted certificate with the same name
 		   already exists */
-		ReallyDeleteServerCertificateByName(common_name.c_str());
+		ReallyDeleteServerCertificateByName(name);
 
 		result = InsertServerCertificate(handle, special,
-						 common_name.c_str(),
+						 name,
 						 issuer_common_name.c_str(),
 						 not_before.c_str(),
 						 not_after.c_str(),
