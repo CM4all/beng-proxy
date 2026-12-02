@@ -174,7 +174,7 @@ private:
 	}
 
 	static char *ConcatCopy(char *p, const char *s) noexcept {
-		return stpcpy(p, s);
+		return ConcatCopy(p, std::string_view{s});
 	}
 
 	static char *ConcatCopy(char *p, char ch) noexcept {
