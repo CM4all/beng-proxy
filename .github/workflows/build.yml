@@ -33,7 +33,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - id: checkout
         uses: actions/checkout@v7
@@ -87,7 +87,7 @@ jobs:
         run: meson test -C output --print-errorlogs
 
   mini:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - id: checkout
         uses: actions/checkout@v7
@@ -126,7 +126,7 @@ jobs:
         run: meson test -C output --print-errorlogs
 
   certdb:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - id: checkout
         uses: actions/checkout@v7
