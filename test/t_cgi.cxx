@@ -523,7 +523,11 @@ test_length_too_small(PoolPtr pool, Context *c)
 		  if the script's write arrives in one chunk; else the
 		  response has already been submitted and it is reported
 		  on the response body */
-	       c->body_abort);
+	       c->body_abort ||
+	       /* ... and in the "direct" mode, not at all, because
+		  there the CGI client never reads past the declared
+		  length */
+	       (my_handler_direct != 0 && c->body_eof));
 }
 
 static void
