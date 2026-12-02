@@ -68,22 +68,27 @@ CatchIstream::SendSpace() noexcept
 	assert(std::cmp_less_equal(chunk, available));
 
 	if (chunk > space.size()) {
-		std::unique_ptr<char[]> buffer(new char[chunk]);
-		std::fill_n(buffer.get(), chunk, ' ');
-		std::size_t nbytes = ForwardIstream::OnData(std::as_bytes(std::span{buffer.get(), chunk}));
+		/* never offer more than was announced */
+		const std::size_t size = std::cmp_less(chunk, available)
+			? chunk
+			: static_cast<std::size_t>(available);
+
+		std::unique_ptr<char[]> buffer(new char[size]);
+		std::fill_n(buffer.get(), size, ' ');
+		std::size_t nbytes = ForwardIstream::OnData(std::as_bytes(std::span{buffer.get(), size}));
 		if (nbytes == 0)
 			return;
 
 		chunk -= nbytes;
 		available -= nbytes;
 
-		if (chunk > 0)
-			return;
-
 		if (available == 0) {
 			DestroyEof();
 			return;
 		}
+
+		if (chunk > 0)
+			return;
 	}
 
 	do {
@@ -257,16 +262,21 @@ Istream::ConsumeBucketResult
 CatchIstream::_ConsumeBucketList(std::size_t nbytes) noexcept
 {
 	if (!HasInput()) {
-		if (nbytes < available) {
-			available -= nbytes;
-			Consumed(nbytes);
-			return {.consumed = nbytes, .eof = false};
-		} else {
-			const std::size_t consumed = available;
-			available = 0;
-			Consumed(consumed);
-			return {.consumed = consumed, .eof = true};
-		}
+		const std::size_t consumed = std::cmp_less(nbytes, available)
+			? nbytes
+			: static_cast<std::size_t>(available);
+
+		available -= consumed;
+
+		/* #chunk must never exceed #available; SendSpace()
+		   relies on that */
+		if (consumed < chunk)
+			chunk -= consumed;
+		else
+			chunk = 0;
+
+		Consumed(consumed);
+		return {.consumed = consumed, .eof = available == 0};
 	}
 
 	auto result = ForwardIstream::_ConsumeBucketList(nbytes);

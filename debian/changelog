@@ -27,6 +27,7 @@ cm4all-beng-proxy (22.4) unstable; urgency=low
   * certdb: print the new certificate in --debug mode
   * certdb: accept certificates without a common name
   * translation: fix excessive CPU usage with many slashes in the URI
+  * istream/catch: fix assertion failure after partial bucket consumption
   * require GCC 14
 
  --   
