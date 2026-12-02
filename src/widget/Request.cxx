@@ -199,9 +199,19 @@ private:
 			       const Transformation &t) noexcept;
 
 	/**
-	 * Throws exception on error.
+	 * Install the view selected by the "X-CM4all-View" response
+	 * header.  Throws on error.
+	 *
+	 * @return true if a view was installed
 	 */
-	void UpdateView(StringMap &headers);
+	bool UpdateView(StringMap &headers);
+
+	/**
+	 * Postponed check from proxy_widget_continue(): an
+	 * unauthorized view may only be used if the response is not
+	 * processable.  Throws on error.
+	 */
+	void CheckUnauthorizedView(const StringMap &headers) const;
 
 	/* virtual methods from class Cancellable */
 	void Cancel() noexcept override {
@@ -575,38 +585,43 @@ widget_collect_cookies(CookieJar &jar, const StringMap &headers,
 		cookie_jar_set_cookie2(jar, i->value, host_and_port, nullptr);
 }
 
-void
+bool
 WidgetRequest::UpdateView(StringMap &headers)
 {
 	const char *view_name = headers.Get(x_cm4all_view_header);
-	if (view_name != nullptr) {
-		/* yes, look it up in the class */
+	if (view_name == nullptr)
+		return false;
 
-		const WidgetView *view = widget.cls->FindViewByName(view_name);
-		if (view == nullptr) {
-			/* the view specified in the response header does not
-			   exist, bail out */
+	/* yes, look it up in the class */
 
-			throw WidgetError(widget, WidgetErrorCode::NO_SUCH_VIEW,
-					  FmtBuffer<256>("No such view: '{}'",
-							 view_name));
-		}
+	const WidgetView *view = widget.cls->FindViewByName(view_name);
+	if (view == nullptr) {
+		/* the view specified in the response header does not
+		   exist, bail out */
 
-		/* install the new view */
-		transformations = {ShallowCopy{}, view->transformations};
-	} else if (widget.from_request.unauthorized_view &&
-		   processable(headers) &&
-		   !widget.IsContainer()) {
-		/* postponed check from proxy_widget_continue(): an
-		   unauthorized view was selected, which is only allowed if
-		   the output is not processable; if it is, we may expose
-		   internal widget parameters */
+		throw WidgetError(widget, WidgetErrorCode::NO_SUCH_VIEW,
+				  FmtBuffer<256>("No such view: '{}'",
+						 view_name));
+	}
 
+	/* install the new view */
+	transformations = {ShallowCopy{}, view->transformations};
+	return true;
+}
+
+void
+WidgetRequest::CheckUnauthorizedView(const StringMap &headers) const
+{
+	if (widget.from_request.unauthorized_view &&
+	    processable(headers) &&
+	    !widget.IsContainer())
+		/* an unauthorized view was selected, which is only
+		   allowed if the output is not processable; if it is, we
+		   may expose internal widget parameters */
 		throw WidgetError(widget, WidgetErrorCode::FORBIDDEN,
 				  FmtBuffer<256>("View '{}' cannot be requested "
 						 "because the response is processable",
 						 widget.GetTransformationView()->name));
-	}
 }
 
 void
@@ -662,15 +677,18 @@ WidgetRequest::OnHttpResponse(HttpStatus status, StringMap &&headers,
 	   response; a filter which echoes the header back would
 	   restart the transformation chain over and over */
 
-	if (!transformed) {
-		try {
-			UpdateView(headers);
-		} catch (...) {
-			body.Clear();
+	try {
+		const bool view_selected = !transformed && UpdateView(headers);
 
-			DispatchError(std::current_exception());
-			return;
-		}
+		if (!view_selected)
+			/* unlike the view selection, this check applies
+			   to filter responses as well */
+			CheckUnauthorizedView(headers);
+	} catch (...) {
+		body.Clear();
+
+		DispatchError(std::current_exception());
+		return;
 	}
 
 	if (widget.session_save_pending &&
