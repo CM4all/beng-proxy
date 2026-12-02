@@ -236,6 +236,11 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		   while the handler is still shutting down processes,
 		   just to exceed the "heavy" threshold again right
 		   away */
+
+		/* OnRepeatTimer() gives up at this very threshold; make
+		   sure the handler keeps freeing memory meanwhile */
+		repeat_timer.ScheduleEarlier(std::chrono::seconds{2});
+
 		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
 		return;
 	}
