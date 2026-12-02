@@ -32,6 +32,12 @@ class CgroupMemoryThrottle final : public SpawnService {
 	static constexpr uint_least64_t MAX_LIGHT_PRESSURE_CLEARANCE = 8_GiB;
 	static constexpr uint_least64_t MAX_HEAVY_PRESSURE_CLEARANCE = 2_GiB;
 
+	/**
+	 * How long is a "memory.current" value reused before the file
+	 * is read again?
+	 */
+	static constexpr Event::Duration MEMORY_USAGE_CACHE_AGE = std::chrono::milliseconds{50};
+
 	CgroupPressureHandler &handler;
 
 	/**
@@ -53,6 +59,15 @@ class CgroupMemoryThrottle final : public SpawnService {
 	const uint_least64_t heavy_pressure_threshold;
 
 	CgroupMemoryWatch watch;
+
+	/**
+	 * The most recently obtained "memory.current" value and the
+	 * time it expires.  Reading that file flushes the cgroup
+	 * statistics of the whole subtree which is expensive, and this
+	 * cache limits the rate of those reads.
+	 */
+	uint_least64_t cached_memory_usage;
+	Event::TimePoint cached_memory_usage_expires;
 
 	/**
 	 * This timer repeats the memory pressure check periodically
@@ -118,28 +133,29 @@ private:
 		return threshold;
 	}
 
+	void SetMemoryUsage(Event::TimePoint now, uint_least64_t usage) noexcept {
+		cached_memory_usage = usage;
+		cached_memory_usage_expires = now + MEMORY_USAGE_CACHE_AGE;
+	}
+
 	/**
-	 * A non-throwing wrapper for
+	 * A non-throwing and caching wrapper for
 	 * CgroupMemoryWatch::GetMemoryUsage().  Errors are logged to
 	 * #stderr (returning 0).
 	 */
-	[[gnu::pure]]
-	uint_least64_t GetMemoryUsage() const noexcept;
+	uint_least64_t GetMemoryUsage() noexcept;
 
 	/**
 	 * Returns 0 if we're below #pressure_threshold, or the
 	 * current memory usage if we're above the threshold
 	 */
-	[[gnu::pure]]
-	uint_least64_t IsUnderPressure(uint_least64_t threshold) const noexcept;
+	uint_least64_t IsUnderPressure(uint_least64_t threshold) noexcept;
 
-	[[gnu::pure]]
-	uint_least64_t IsUnderLightPressure() const noexcept {
+	uint_least64_t IsUnderLightPressure() noexcept {
 		return IsUnderPressure(light_pressure_threshold);
 	}
 
-	[[gnu::pure]]
-	uint_least64_t IsUnderHeavyPressure() const noexcept {
+	uint_least64_t IsUnderHeavyPressure() noexcept {
 		return IsUnderPressure(heavy_pressure_threshold);
 	}
 

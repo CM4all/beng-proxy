@@ -60,18 +60,27 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 CgroupMemoryThrottle::~CgroupMemoryThrottle() noexcept = default;
 
 inline uint_least64_t
-CgroupMemoryThrottle::GetMemoryUsage() const noexcept
+CgroupMemoryThrottle::GetMemoryUsage() noexcept
 {
+	const auto now = GetEventLoop().SteadyNow();
+	if (now < cached_memory_usage_expires)
+		return cached_memory_usage;
+
+	uint_least64_t usage;
+
 	try {
-		return watch.GetMemoryUsage();
+		usage = watch.GetMemoryUsage();
 	} catch (...) {
 		PrintException(std::current_exception());
-		return 0;
+		usage = 0;
 	}
+
+	SetMemoryUsage(now, usage);
+	return usage;
 }
 
 inline uint_least64_t
-CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) const noexcept
+CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) noexcept
 {
 	const uint_least64_t usage = GetMemoryUsage();
 	return usage >= threshold ? usage : 0;
@@ -81,6 +90,10 @@ inline void
 CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t usage) noexcept
 {
 	last_check = GetEventLoop().SteadyNow();
+
+	/* this value was just read from "memory.current" by
+	   #CgroupMemoryWatch; reuse it */
+	SetMemoryUsage(last_check, usage);
 
 	if (limit > 0 && usage < light_pressure_threshold) {
 		/* false alarm - we're well below the configured
