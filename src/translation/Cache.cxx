@@ -55,6 +55,15 @@ static constexpr std::size_t MAX_FILE_NOT_FOUND = 256;
 static constexpr std::size_t MAX_DIRECTORY_INDEX = 256;
 static constexpr std::size_t MAX_READ_FILE = 256;
 
+/**
+ * How many characters at the start of the cache key does
+ * TranslationCache::Lookup() search for slashes?  Each slash costs
+ * another probe which hashes the whole prefix, and the client controls
+ * the number of slashes; without this limit, one lookup would be
+ * quadratic in the URI length.
+ */
+static constexpr std::size_t MAX_BASE_LOOKUP = 256;
+
 struct TranslateCacheItemTag final : IntrusiveHashSetHook<IntrusiveHookMode::AUTO_UNLINK>, IntrusiveForwardListHook {
 	TranslateCacheItem &parent;
 
@@ -830,7 +839,8 @@ TranslationCache::Lookup(const TranslateRequest &request, StringWithHash key) no
 	const std::string_view new_key = key.value;
 	assert(!new_key.empty());
 
-	auto slash = new_key.rfind('/');
+	auto slash = new_key.rfind('/', std::min(new_key.size(),
+						 MAX_BASE_LOOKUP) - 1);
 
 	if (slash == new_key.size() - 1) {
 		/* if the URI already ends with a slash, don't repeat the
