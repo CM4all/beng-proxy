@@ -16,7 +16,7 @@ AcmeKey::AcmeKey(const char *path)
 		/* this throws if we cannot sign JWS with this key type */
 		JWS::GetAlg(*key);
 	} catch (...) {
-		std::throw_with_nested(FmtRuntimeError("Unusable key in file '{}'",
+		std::throw_with_nested(FmtRuntimeError("Unusable key in file {:?}",
 						       path));
 	}
 }
