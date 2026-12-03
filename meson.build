@@ -341,6 +341,10 @@ libcommon_enable_libsystemd = dependency('libsystemd', required: get_option('sys
 
 subdir('libcommon/src/was/async')
 subdir('libcommon/src/stock')
+
+# for GenerateMlDsaKey()
+openssl_min_version = '3.5'
+
 subdir('libcommon/src/lib/openssl')
 
 ssl2_sources = []

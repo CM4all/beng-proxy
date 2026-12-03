@@ -1,6 +1,6 @@
 cm4all-beng-proxy (22.5) unstable; urgency=low
 
-  * 
+  * require OpenSSL 3.5
 
  --   
 
