@@ -24,6 +24,11 @@ struct AcmeConfig {
 
 	bool alpn = false;
 
+	/**
+	 * Generate ML-DSA keys instead of EC?
+	 */
+	bool ml_dsa = false;
+
 	bool account_db = false;
 
 	bool debug = false;

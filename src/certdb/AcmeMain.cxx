@@ -320,6 +320,14 @@ WaitOrderReady(EVP_PKEY &account_key, AcmeClient &client,
 	return std::move(order);
 }
 
+static UniqueEVP_PKEY
+GenerateKey(const AcmeConfig &config)
+{
+	return config.ml_dsa
+		? GenerateMlDsaKey()
+		: GenerateEcKey();
+}
+
 static void
 AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	     EVP_PKEY &account_key,
@@ -352,7 +360,7 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 
 	order = WaitOrderReady(account_key, client, std::move(order));
 
-	const auto cert_key = GenerateEcKey();
+	const auto cert_key = GenerateKey(config);
 	const auto req = MakeCertRequest(*cert_key, nullptr, identifiers);
 
 	order = client.FinalizeOrder(account_key, order, *req);
@@ -388,11 +396,16 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	progress();
 }
 
+/**
+ * Is this an existing key of the type we would generate now?
+ */
 [[gnu::pure]]
 static bool
-AcceptKey(const EVP_PKEY &key) noexcept
+AcceptKey(const AcmeConfig &config, const EVP_PKEY &key) noexcept
 {
-	return EVP_PKEY_base_id(&key) == EVP_PKEY_EC;
+	/* EVP_PKEY_base_id() returns 0 for ML-DSA keys, therefore
+	   compare the type name */
+	return EVP_PKEY_is_a(&key, config.ml_dsa ? "ML-DSA-65" : "EC");
 }
 
 static void
@@ -415,10 +428,10 @@ AcmeRenewCert(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	auto &old_key = *old_cert_key.key;
 
 	UniqueEVP_PKEY generated_key;
-	if (!AcceptKey(old_key)) {
-		/* migrate old RSA keys to EC */
-		generated_key = GenerateEcKey();
-		assert(AcceptKey(*generated_key));
+	if (!AcceptKey(config, old_key)) {
+		/* migrate keys of other types */
+		generated_key = GenerateKey(config);
+		assert(AcceptKey(config, *generated_key));
 	}
 
 	auto &new_key = generated_key ? *generated_key : old_key;
@@ -556,6 +569,9 @@ Acme(std::span<const char *const> args)
 		} else if (StringIsEqual(arg, "--alpn")) {
 			args = args.subspan(1);
 			config.alpn = true;
+		} else if (StringIsEqual(arg, "--ml-dsa")) {
+			args = args.subspan(1);
+			config.ml_dsa = true;
 		} else
 			break;
 	}
@@ -585,7 +601,9 @@ Acme(std::span<const char *const> args)
 			"  --dns-txt-program PATH\n"
 			"                use this program to set TXT records for dns-01\n"
 			"  --challenge-directory PATH\n"
-			"                use http-01 with this challenge directory\n";
+			"                use http-01 with this challenge directory\n"
+			"  --ml-dsa\n"
+			"                generate ML-DSA-65 keys instead of EC\n";
 
 	const char *key_path = config.account_key_path.c_str();
 
@@ -603,7 +621,7 @@ Acme(std::span<const char *const> args)
 			/* using the account database: generate a new
 			   key, create account and store it in the
 			   database */
-			const AcmeKey key(GenerateEcKey());
+			const AcmeKey key(GenerateKey(config));
 			const auto account = AcmeClient(config).NewAccount(*key, email);
 
 			const auto db_config = LoadPatchCertDatabaseConfig();

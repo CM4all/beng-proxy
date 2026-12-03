@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.5) unstable; urgency=low
 
+  * certdb: new option --ml-dsa generates ML-DSA keys
   * require OpenSSL 3.5
 
  --   
