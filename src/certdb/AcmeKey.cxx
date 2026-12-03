@@ -3,14 +3,20 @@
 // author: Max Kellermann <max.kellermann@ionos.com>
 
 #include "AcmeKey.hxx"
+#include "jwt/OsslJWS.hxx"
 #include "lib/fmt/RuntimeError.hxx"
 #include "lib/openssl/LoadFile.hxx"
+
+#include <exception>
 
 AcmeKey::AcmeKey(const char *path)
 	:key(LoadKeyFile(path))
 {
-	if (EVP_PKEY_get_base_id(key.get()) != EVP_PKEY_RSA &&
-	    EVP_PKEY_get_base_id(key.get()) != EVP_PKEY_EC)
-		throw FmtRuntimeError("File '{}' does not contain an EC or RSA key",
-				      path);
+	try {
+		/* this throws if we cannot sign JWS with this key type */
+		JWS::GetAlg(*key);
+	} catch (...) {
+		std::throw_with_nested(FmtRuntimeError("Unusable key in file '{}'",
+						       path));
+	}
 }
