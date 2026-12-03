@@ -56,15 +56,14 @@ SetupBasicSslCtx(SSL_CTX &ssl_ctx, bool server)
 #endif
 	}
 
-	/* disable protocols that are known to be insecure */
-	SSL_CTX_set_min_proto_version(&ssl_ctx, TLS1_2_VERSION);
+	/* require TLS 1.3; everything older negotiates its parameters
+	   in the clear, has no downgrade protection and keeps the
+	   static-RSA and CBC constructions alive */
+	SSL_CTX_set_min_proto_version(&ssl_ctx, TLS1_3_VERSION);
 
-	/* disable weak ciphers */
-	SSL_CTX_set_cipher_list(&ssl_ctx, "DEFAULT"
-				/* disable weak AES ciphers */
-				":!AES128"
-				/* disable insecure CBC ciphers */
-				":!SHA1:!SHA256:!SHA384");
+	/* no SSL_CTX_set_cipher_list(): it applies to TLS 1.2 and
+	   older only, and TLS 1.3 has none of the ciphers we used to
+	   exclude there */
 
 	/* let us choose the cipher based on our own priority; so if a
 	   client prefers to use a weak cipher (which would be rather
