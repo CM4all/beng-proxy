@@ -94,7 +94,9 @@ MakeCertRequest(EVP_PKEY &key, const char *common_name, const auto &alt_hosts)
 
 	X509_REQ_set_pubkey(req.get(), &key);
 
-	if (!X509_REQ_sign(req.get(), &key, EVP_sha256()))
+	/* no explicit digest: ML-DSA allows none, and RSA and EC
+	   default to SHA-256 */
+	if (!X509_REQ_sign(req.get(), &key, nullptr))
 		throw SslError("X509_REQ_sign() failed");
 
 	return req;
@@ -112,7 +114,9 @@ MakeCertRequest(EVP_PKEY &key, X509 &src)
 
 	X509_REQ_set_pubkey(req.get(), &key);
 
-	if (!X509_REQ_sign(req.get(), &key, EVP_sha256()))
+	/* no explicit digest: ML-DSA allows none, and RSA and EC
+	   default to SHA-256 */
+	if (!X509_REQ_sign(req.get(), &key, nullptr))
 		throw SslError("X509_REQ_sign() failed");
 
 	return req;
