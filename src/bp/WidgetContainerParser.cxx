@@ -242,6 +242,10 @@ WidgetContainerParser::OnXmlAttributeFinished(const XmlParserAttribute &attr) no
 	}
 }
 
+/**
+ * @param name the header name; must be lower-case, because the
+ * reserved names are compared case-sensitively
+ */
 [[gnu::pure]]
 static bool
 IsAllowedWidgetHeader(std::string_view name) noexcept
@@ -346,7 +350,14 @@ WidgetContainerParser::OnXmlTagFinished(const XmlParserTag &xml_tag) noexcept
 		if (xml_tag.type == XmlParserTagType::CLOSE)
 			return true;
 
-		const auto name = widget.param.name.ReadStringView();
+		/* HTTP header names are case insensitive; normalize
+		   the name before checking it, and store the very
+		   same string, which is also how StringMap stores
+		   (and compares) header names */
+		const char *const name =
+			p_strdup_lower(widget.pool,
+				       widget.param.name.ReadStringView());
+
 		if (!IsAllowedWidgetHeader(name)) {
 			container.logger(3, "invalid widget HTTP header name");
 			return true;
@@ -367,11 +378,8 @@ WidgetContainerParser::OnXmlTagFinished(const XmlParserTag &xml_tag) noexcept
 			return true;
 		}
 
-		/* the name must be lower case, because that is how
-		   StringMap stores (and compares) header names */
 		widget.widget->from_template.headers->Add(widget.pool,
-							  p_strdup_lower(widget.pool, name),
-							  value);
+							  name, value);
 	} else if (tag == Tag::SCRIPT) {
 		tag = Tag::NONE;
 	}
