@@ -4,6 +4,7 @@
 
 #include "Parser.hxx"
 #include "Error.hxx"
+#include "http/BodyLimits.hxx"
 #include "http/CommonHeaders.hxx"
 #include "http/HeaderLimits.hxx"
 #include "http/HeaderParser.hxx"
@@ -11,9 +12,6 @@
 #include "util/NumberParser.hxx"
 #include "util/StringStrip.hxx"
 #include "AllocatorPtr.hxx"
-
-#include <limits>
-#include <utility> // for std::cmp_less_equal()
 
 #include <string.h>
 #include <stdlib.h> // for atoi()
@@ -36,12 +34,12 @@ CGIParser::Finish(ForeignFifoBuffer<std::byte> &buffer)
 		p = headers.Remove(content_length_header);
 		if (p != nullptr) {
 			/* parse the Content-Length response header;
-			   only digits, because a sign or trailing
-			   garbage would frame the response body
-			   differently than the script intended */
+			   only digits, because a sign, trailing
+			   garbage or an absurdly large value would
+			   frame the response body differently than
+			   the script intended */
 			const auto length = ParseInteger<uint_least64_t>(p);
-			remaining = length &&
-				std::cmp_less_equal(*length, std::numeric_limits<off_t>::max())
+			remaining = length && *length <= MAX_HTTP_BODY_SIZE
 				? static_cast<off_t>(*length)
 				/* unknown length */
 				: -1;

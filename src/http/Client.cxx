@@ -9,6 +9,7 @@
 #include "ResponseHandler.hxx"
 #include "HeaderParser.hxx"
 #include "HeaderWriter.hxx"
+#include "http/BodyLimits.hxx"
 #include "http/HeaderLimits.hxx"
 #include "http/List.hxx"
 #include "http/Method.hxx"
@@ -46,8 +47,7 @@
 #include "util/StringStrip.hxx"
 #include "util/Exception.hxx"
 
-#include <limits>
-#include <utility> // for std::unreachable(), std::cmp_less_equal()
+#include <utility> // for std::unreachable()
 
 #include <assert.h>
 #include <sys/uio.h>
@@ -910,10 +910,10 @@ HttpClient::HeadersFinished()
 		} else {
 			/* RFC 9110 8.6 allows only digits here; a sign
 			   or trailing garbage means the sender and we
-			   may disagree on where the body ends */
+			   may disagree on where the body ends, and an
+			   absurdly large value cannot be a real body */
 			const auto length = ParseInteger<uint_least64_t>(content_length_string);
-			if (!length ||
-			    !std::cmp_less_equal(*length, std::numeric_limits<off_t>::max())) [[unlikely]] {
+			if (!length || *length > MAX_HTTP_BODY_SIZE) [[unlikely]] {
 				stopwatch.RecordEvent("malformed");
 
 				throw HttpClientError(HttpClientErrorCode::UNSPECIFIED,

@@ -15,6 +15,7 @@
 #include "istream/UnusedPtr.hxx"
 #include "istream/ConcatIstream.hxx"
 #include "istream/Bucket.hxx"
+#include "http/BodyLimits.hxx"
 #include "http/CommonHeaders.hxx"
 #include "http/HeaderLimits.hxx"
 #include "http/Method.hxx"
@@ -666,11 +667,11 @@ FcgiClient::SubmitResponse() noexcept
 	response.remaining.SetUnknown();
 	p = response.headers.Remove(content_length_header);
 	if (p != nullptr) {
-		/* only digits; a sign or trailing garbage would frame
-		   the response body differently than the server
-		   intended */
+		/* only digits; a sign, trailing garbage or an absurdly
+		   large value would frame the response body
+		   differently than the server intended */
 		if (const auto l = ParseInteger<uint_least64_t>(p);
-		    l && std::cmp_less_equal(*l, std::numeric_limits<off_t>::max()))
+		    l && *l <= MAX_HTTP_BODY_SIZE)
 			response.remaining.SetKnown(*l);
 	}
 

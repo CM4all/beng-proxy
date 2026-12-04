@@ -6,6 +6,7 @@
 #include "DiscardInput.hxx"
 #include "event/PipeEvent.hxx"
 #include "event/DeferEvent.hxx"
+#include "http/BodyLimits.hxx"
 #include "istream/istream.hxx"
 #include "istream/Handler.hxx"
 #include "istream/UnusedPtr.hxx"
@@ -514,6 +515,12 @@ WasInput::SetLength(uint64_t _length) noexcept
 	if (_length < received) {
 		/* this length must be bogus, because we already received more than that from the socket */
 		AbortError("announced length is too small");
+		return false;
+	}
+
+	if (_length > MAX_HTTP_BODY_SIZE) {
+		/* no real body is that large */
+		AbortError("announced length is too large");
 		return false;
 	}
 

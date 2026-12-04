@@ -20,6 +20,7 @@
 #include "util/Cancellable.hxx"
 #include "util/NumberParser.hxx"
 #include "util/StaticVector.hxx"
+#include "http/BodyLimits.hxx"
 #include "http/Client.hxx" // for class HttpClientError
 #include "http/CommonHeaders.hxx"
 #include "http/HeaderLimits.hxx"
@@ -489,7 +490,8 @@ ClientConnection::Request::SubmitResponse(bool has_response_body) noexcept
 			/* only digits; strtoull() used to accept a
 			   sign and wrap "-1" around to a length of
 			   16 EiB */
-			if (const auto length = ParseInteger<uint_least64_t>(content_length))
+			if (const auto length = ParseInteger<uint_least64_t>(content_length);
+			    length && *length <= MAX_HTTP_BODY_SIZE)
 				body = NewIstreamPtr<LengthIstream>(alloc.GetPool(),
 								    std::move(body),
 								    *length);
