@@ -78,6 +78,14 @@ Example::
      address "127.0.0.1"
    }
 
+Known attributes:
+
+- ``address``: the address of the node.  The default is the node
+  name, which must then be an address itself.
+
+- ``jvm_route``: the Tomcat ``jvmRoute`` of this node; see
+  :ref:`sticky`.
+
 Pools
 -----
 
@@ -503,6 +511,12 @@ Known attributes:
 
 - ``ssl``: ``yes`` enables SSL/TLS. See :ref:`ssl` for more
   information and more SSL options.
+
+- ``alpn_http2``: ``no`` stops announcing HTTP/2 support via ALPN on
+  this (SSL/TLS) listener.  The default is ``yes``.
+
+- ``force_http2``: ``yes`` speaks HTTP/2 on all connections of this
+  listener, even if the client did not select it with ALPN.
 
 - ``redirect_https``: ``yes`` redirects all incoming HTTP requests to
   the according ``https://`` URL.  This can be specified instead of
