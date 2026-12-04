@@ -481,6 +481,10 @@ AnyHttpClient::SendRequest(struct pool &pool,
 
 		constexpr bool ssl_verify = true;
 
+		const char *const host = GetHostWithoutPort(pool, address);
+		if (host == nullptr && ssl_verify)
+			throw std::runtime_error{"Need host name for ssl_verify"};
+
 		auto alpn = address.http2
 			? SslClientAlpn::HTTP_2
 			: SslClientAlpn::HTTP_ANY;
@@ -488,7 +492,7 @@ AnyHttpClient::SendRequest(struct pool &pool,
 		filter_params = NewFromPool<SslSocketFilterParams>(pool,
 								   event_loop,
 								   *ssl_client_factory,
-								   GetHostWithoutPort(pool, address),
+								   host,
 								   address.certificate,
 								   ssl_verify, alpn);
 
