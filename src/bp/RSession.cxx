@@ -406,16 +406,6 @@ Request::ApplyTranslateSession(const TranslateResponse &response) noexcept
 		}
 	}
 
-	if (response.external_session_manager != nullptr) {
-		if (!session)
-			session = MakeRealmSession();
-
-		if (session)
-			session->parent.SetExternalManager(*response.external_session_manager,
-							   instance.event_loop.SteadyNow(),
-							   response.external_session_keepalive);
-	}
-
 	/* apply SESSION_COOKIE_SAME_SITE; the setting was already
 	   copied early from TranslateResponse by
 	   OnTranslateResponse() */

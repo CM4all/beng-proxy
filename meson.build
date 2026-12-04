@@ -637,7 +637,6 @@ beng_proxy = executable(
   'src/bp/Request.cxx',
   'src/bp/RAddress.cxx',
   'src/bp/RSession.cxx',
-  'src/bp/ExternalSession.cxx',
   'src/bp/CollectCookies.cxx',
   'src/bp/CsrfProtection.cxx',
   'src/bp/CsrfToken.cxx',

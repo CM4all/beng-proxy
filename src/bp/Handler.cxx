@@ -14,7 +14,6 @@
 #include "cgi/Address.hxx"
 #include "session/Lease.hxx"
 #include "session/Session.hxx"
-#include "ExternalSession.hxx"
 #include "translation/AddressSuffixRegistry.hxx"
 #include "http/CommonHeaders.hxx"
 #include "http/IncomingRequest.hxx"
@@ -178,10 +177,6 @@ Request::HandleTranslatedRequest2(const TranslateResponse &response) noexcept
 		/* always enforce sessions when the processor is enabled */
 		if (IsProcessorEnabled() && !session)
 			session = MakeRealmSession();
-
-		if (session)
-			RefreshExternalSession(connection.instance,
-					       session->parent);
 	}
 
 	if (translate.address.IsDefined()) {

@@ -11,7 +11,6 @@
 #include "Id.hxx"
 #include "http/CookieJar.hxx"
 #include "http/CookieSameSite.hxx"
-#include "pool/Ptr.hxx"
 #include "time/Expiry.hxx"
 #include "util/AllocatedArray.hxx"
 #include "util/AllocatedString.hxx"
@@ -22,7 +21,6 @@
 #include <string>
 
 struct RealmSession;
-struct HttpAddress;
 
 /**
  * Session data associated with a widget instance (struct widget).
@@ -180,16 +178,6 @@ struct Session {
 	    by the translation server */
 	AllocatedString language;
 
-	PoolPtr external_manager_pool;
-
-	/** @see #TRANSLATE_EXTERNAL_SESSION_MANAGER */
-	HttpAddress *external_manager = nullptr;
-
-	/** @see #TRANSLATE_EXTERNAL_SESSION_KEEPALIVE */
-	std::chrono::duration<uint16_t> external_keepalive;
-
-	std::chrono::steady_clock::time_point next_external_keepalive;
-
 	using RealmSessionSet = std::map<std::string, RealmSession, std::less<>>;
 
 	/**
@@ -241,10 +229,6 @@ struct Session {
 	void ClearLanguage() noexcept {
 		language = nullptr;
 	}
-
-	void SetExternalManager(const HttpAddress &address,
-				std::chrono::steady_clock::time_point now,
-				std::chrono::duration<uint16_t> keepalive) noexcept;
 
 	void Expire(Expiry now) noexcept;
 

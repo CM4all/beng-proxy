@@ -3,11 +3,7 @@
 // author: Max Kellermann <max.kellermann@ionos.com>
 
 #include "Session.hxx"
-#include "http/Address.hxx"
-#include "pool/pool.hxx"
-#include "util/DeleteDisposer.hxx"
 #include "util/StringAPI.hxx"
-#include "AllocatorPtr.hxx"
 
 #include <assert.h>
 #include <string.h>
@@ -64,10 +60,7 @@ Session::Session(SessionId _id, SessionId _csrf_salt) noexcept
 {
 }
 
-Session::~Session() noexcept
-{
-	delete external_manager;
-}
+Session::~Session() noexcept = default;
 
 unsigned
 Session::GetPurgeScore() const noexcept
@@ -110,14 +103,6 @@ Session::Attach(Session &&other) noexcept
 
 	if (language == nullptr)
 		language = std::move(other.language);
-
-	if (external_manager == nullptr && other.external_manager != nullptr) {
-		external_manager_pool = std::move(other.external_manager_pool);
-		external_manager = std::exchange(other.external_manager,
-						 nullptr);
-		external_keepalive = other.external_keepalive;
-		next_external_keepalive = other.next_external_keepalive;
-	}
 
 	while (!other.realms.empty()) {
 		auto node = other.realms.extract(other.realms.begin());
@@ -197,31 +182,6 @@ RealmSession::SetUser(const char *_user, std::chrono::seconds max_age) noexcept
 		user_expires = Expiry::AlreadyExpired();
 	else
 		user_expires.Touch(max_age);
-}
-
-void
-Session::SetExternalManager(const HttpAddress &address,
-			    std::chrono::steady_clock::time_point now,
-			    std::chrono::duration<uint16_t> keepalive) noexcept
-{
-	if (external_manager != nullptr) {
-		delete external_manager;
-		external_manager = nullptr;
-		external_manager_pool.reset();
-	} else {
-		next_external_keepalive = std::chrono::steady_clock::time_point::min();
-	}
-
-	external_manager_pool =
-		PoolPtr(pool_new_libc(nullptr,
-				      "external_session_manager"));
-	external_manager = new HttpAddress(*external_manager_pool,
-					   address);
-	external_keepalive = keepalive;
-
-	/* assume the session is fresh now; postpone the first refresh
-	   for one period */
-	next_external_keepalive = now + keepalive;
 }
 
 static WidgetSession *

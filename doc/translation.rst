@@ -1542,32 +1542,6 @@ Additionally, the ``REALM_SESSION`` packet may contain a value that is
 specific to the session realm.  It is only sent to the translation
 server in ``TOKEN_AUTH`` requests.
 
-External Session Manager
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-Sometimes, the translation server involves an external entity in its
-session management, for example to handle authentication. The
-translation server can then ask :program:`beng-proxy` to handle
-refreshes by sending a ``GET`` to a specified HTTP server.
-
-The packet ``EXTERNAL_SESSION_MANAGER`` contains the HTTP URL, and
-must be followed by one or more ``ADDRESS`` packets (just like the
-``HTTP`` packet). After that, the packet
-``EXTERNAL_SESSION_KEEPALIVE`` may contain a 16 bit integer specifying
-the refresh interval in seconds.
-
-The refresh is performed only while handling a request for this
-session.
-
-Example::
-
-   EXTERNAL_SESSION_MANAGER=http://foo/session/42
-   ADDRESS=192.168.1.100:80
-   EXTERNAL_SESSION_KEEPALIVE=300
-
-This example sends a ``GET`` request every 5 minutes to
-``http://foo/session/42`` on IP address ``192.168.1.100``.
-
 .. _ctlookup:
 
 ``Content-Type`` Lookup
