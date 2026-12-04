@@ -29,10 +29,13 @@
 #include <span>
 #include "util/StringAPI.hxx"
 
+#include <openssl/obj_mac.h>
+
 #include <map>
 #include <memory>
 #include <thread>
 #include <set>
+#include <utility> // for std::unreachable()
 #include <variant>
 
 #include <stdio.h>
@@ -320,12 +323,29 @@ WaitOrderReady(EVP_PKEY &account_key, AcmeClient &client,
 	return std::move(order);
 }
 
-static UniqueEVP_PKEY
-GenerateKey(const AcmeConfig &config)
+static AcmeKeyType
+ParseKeyType(const char *s)
 {
-	return config.ml_dsa
-		? GenerateMlDsaKey()
-		: GenerateEcKey();
+	if (StringIsEqual(s, "es256"))
+		return AcmeKeyType::ES256;
+	else if (StringIsEqual(s, "ml-dsa-65"))
+		return AcmeKeyType::ML_DSA_65;
+	else
+		throw FmtRuntimeError("Unsupported key type: {:?}", s);
+}
+
+static UniqueEVP_PKEY
+GenerateKey(AcmeKeyType key_type)
+{
+	switch (key_type) {
+	case AcmeKeyType::ES256:
+		return GenerateEcKey(NID_X9_62_prime256v1);
+
+	case AcmeKeyType::ML_DSA_65:
+		return GenerateMlDsaKey();
+	}
+
+	std::unreachable();
 }
 
 static void
@@ -360,7 +380,7 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 
 	order = WaitOrderReady(account_key, client, std::move(order));
 
-	const auto cert_key = GenerateKey(config);
+	const auto cert_key = GenerateKey(config.key_type);
 	const auto req = MakeCertRequest(*cert_key, nullptr, identifiers);
 
 	order = client.FinalizeOrder(account_key, order, *req);
@@ -401,11 +421,19 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
  */
 [[gnu::pure]]
 static bool
-AcceptKey(const AcmeConfig &config, const EVP_PKEY &key) noexcept
+AcceptKey(AcmeKeyType key_type, const EVP_PKEY &key) noexcept
 {
 	/* EVP_PKEY_base_id() returns 0 for ML-DSA keys, therefore
 	   compare the type name */
-	return EVP_PKEY_is_a(&key, config.ml_dsa ? "ML-DSA-65" : "EC");
+	switch (key_type) {
+	case AcmeKeyType::ES256:
+		return EVP_PKEY_is_a(&key, "EC");
+
+	case AcmeKeyType::ML_DSA_65:
+		return EVP_PKEY_is_a(&key, "ML-DSA-65");
+	}
+
+	std::unreachable();
 }
 
 static void
@@ -428,10 +456,10 @@ AcmeRenewCert(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	auto &old_key = *old_cert_key.key;
 
 	UniqueEVP_PKEY generated_key;
-	if (!AcceptKey(config, old_key)) {
+	if (!AcceptKey(config.key_type, old_key)) {
 		/* migrate keys of other types */
-		generated_key = GenerateKey(config);
-		assert(AcceptKey(config, *generated_key));
+		generated_key = GenerateKey(config.key_type);
+		assert(AcceptKey(config.key_type, *generated_key));
 	}
 
 	auto &new_key = generated_key ? *generated_key : old_key;
@@ -569,9 +597,14 @@ Acme(std::span<const char *const> args)
 		} else if (StringIsEqual(arg, "--alpn")) {
 			args = args.subspan(1);
 			config.alpn = true;
-		} else if (StringIsEqual(arg, "--ml-dsa")) {
+		} else if (StringIsEqual(arg, "--key-type")) {
 			args = args.subspan(1);
-			config.ml_dsa = true;
+
+			if (args.empty())
+				throw std::runtime_error("Key type missing");
+
+			config.key_type = ParseKeyType(args.front());
+			args = args.subspan(1);
 		} else
 			break;
 	}
@@ -602,8 +635,9 @@ Acme(std::span<const char *const> args)
 			"                use this program to set TXT records for dns-01\n"
 			"  --challenge-directory PATH\n"
 			"                use http-01 with this challenge directory\n"
-			"  --ml-dsa\n"
-			"                generate ML-DSA-65 keys instead of EC\n";
+			"  --key-type NAME\n"
+			"                generate keys of this type: es256 (default),\n"
+			"                ml-dsa-65\n";
 
 	const char *key_path = config.account_key_path.c_str();
 
@@ -621,7 +655,7 @@ Acme(std::span<const char *const> args)
 			/* using the account database: generate a new
 			   key, create account and store it in the
 			   database */
-			const AcmeKey key(GenerateKey(config));
+			const AcmeKey key(GenerateKey(config.key_type));
 			const auto account = AcmeClient(config).NewAccount(*key, email);
 
 			const auto db_config = LoadPatchCertDatabaseConfig();

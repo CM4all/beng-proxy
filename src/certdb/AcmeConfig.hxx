@@ -6,6 +6,15 @@
 
 #include <string>
 
+/**
+ * The type of key to be generated.  The names are the JWS "alg"
+ * values (RFC 7518, RFC 9964).
+ */
+enum class AcmeKeyType {
+	ES256,
+	ML_DSA_65,
+};
+
 struct AcmeConfig {
 	std::string account_key_path = "/etc/cm4all/acme/account.key";
 	std::string account_key_id;
@@ -24,10 +33,7 @@ struct AcmeConfig {
 
 	bool alpn = false;
 
-	/**
-	 * Generate ML-DSA keys instead of EC?
-	 */
-	bool ml_dsa = false;
+	AcmeKeyType key_type = AcmeKeyType::ES256;
 
 	bool account_db = false;
 
