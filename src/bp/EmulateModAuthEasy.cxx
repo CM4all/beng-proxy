@@ -17,7 +17,9 @@
 #include "io/FdReader.hxx"
 #include "io/FileAt.hxx"
 #include "io/FileDescriptor.hxx"
+#include "io/SizeLimitReader.hxx"
 #include "io/UniqueFileDescriptor.hxx"
+#include "util/ByteSizes.hxx"
 #include "util/StringAPI.hxx"
 #include "util/StringCompare.hxx"
 #include "util/StringSplit.hxx"
@@ -176,6 +178,13 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 	return fd;
 }
 
+/**
+ * The maximum size of a ".access" file.  It is read synchronously on
+ * the event loop for every request, and its owner is the hosting
+ * customer, so a large one would stall the whole process.
+ */
+static constexpr std::size_t MAX_ACCESS_FILE_SIZE = 64_KiB;
+
 static bool
 CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 		   const StringMap &request_headers, const char *html_path)
@@ -198,7 +207,8 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 
 	try {
 		FdReader fd_reader{fd};
-		BufferedReader buffered_reader{fd_reader};
+		SizeLimitReader size_limit_reader{fd_reader, MAX_ACCESS_FILE_SIZE};
+		BufferedReader buffered_reader{size_limit_reader};
 
 		while (char *line = buffered_reader.ReadLine()) {
 			line = Strip(line);

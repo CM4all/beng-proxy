@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.5) unstable; urgency=low
 
+  * bp/mod_auth_easy: limit the size of the ".access" file
   * widget: check reserved "c:header" names case-insensitively
   * http_server: reject malformed Content-Length request headers
   * http_client: reject malformed Content-Length response headers
