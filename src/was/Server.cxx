@@ -334,8 +334,11 @@ WasServer::OnWasControlPacket(enum was_command cmd,
 			return false;
 		}
 
+		/* check_excess=false: the client decides when it
+		   sends the next request, so a surplus on the pipe
+		   may be that request's body */
 		request.body = was_input_new(*request.pool, control.GetEventLoop(),
-					     socket.input, *this);
+					     socket.input, *this, false);
 		request.state = Request::State::PENDING;
 		break;
 

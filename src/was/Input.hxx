@@ -60,10 +60,15 @@ public:
 
 /**
  * Web Application Socket protocol, input data channel library.
+ *
+ * @param check_excess read past the announced length to detect data
+ * the peer was not allowed to send; only the side which has not yet
+ * sent the next message may do this, because otherwise the surplus
+ * may be the beginning of that message
  */
 WasInput *
 was_input_new(struct pool &pool, EventLoop &event_loop, FileDescriptor fd,
-	      WasInputHandler &handler) noexcept;
+	      WasInputHandler &handler, bool check_excess) noexcept;
 
 /**
  * @param error the error reported to the istream handler

@@ -8,6 +8,7 @@ cm4all-beng-proxy (22.5) unstable; urgency=low
   * nghttp2: ignore malformed content-length headers
   * http_client, was: reject excessive announced body lengths
   * fcgi, cgi, nghttp2: ignore excessive announced body lengths
+  * was: reject a response body which is larger than announced
   * http_cache: give up storing a response body after two minutes
   * istream: fix integer overflow in the stream length calculation
   * certdb: new option --ml-dsa generates ML-DSA keys

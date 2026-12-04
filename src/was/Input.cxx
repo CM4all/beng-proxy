@@ -38,6 +38,11 @@ class WasInput final : Istream {
 
 	uint64_t received = 0, length;
 
+	/**
+	 * Read past the announced length to detect a surplus?
+	 */
+	const bool check_excess;
+
 	bool direct = false;
 
 	bool enabled = false;
@@ -55,11 +60,11 @@ class WasInput final : Istream {
 
 public:
 	WasInput(struct pool &p, EventLoop &event_loop, FileDescriptor fd,
-		 WasInputHandler &_handler) noexcept
+		 WasInputHandler &_handler, bool _check_excess) noexcept
 		:Istream(p),
 		 event(event_loop, BIND_THIS_METHOD(EventCallback), fd),
 		 defer_read(event_loop, BIND_THIS_METHOD(OnDeferredRead)),
-		 handler(_handler) {
+		 handler(_handler), check_excess(_check_excess) {
 	}
 
 	void Free(std::exception_ptr ep) noexcept;
@@ -277,13 +282,15 @@ WasInput::ReadToBuffer()
 
 	std::size_t max_length = FB_SIZE;
 	if (known_length) {
-		uint64_t rest = length - received;
-		if (rest < (uint64_t)max_length)
-			max_length = rest;
-
-		if (max_length == 0)
+		const uint64_t rest = length - received;
+		if (rest == 0)
 			/* all the data we need is already in the buffer */
 			return;
+
+		if (!check_excess && rest < max_length)
+			/* a surplus may be the beginning of the next
+			   message on this pipe, so leave it there */
+			max_length = rest;
 	}
 
 	buffer.AllocateIfNull(fb_pool_get());
@@ -307,6 +314,11 @@ WasInput::ReadToBuffer()
 	}
 
 	received += nbytes;
+
+	if (known_length && received > length)
+		/* only reachable with check_excess, and there the
+		   surplus cannot belong to the next message */
+		throw SocketProtocolError{"Too much data from WAS peer"};
 
 	if (buffer.IsFull())
 		CancelRead();
@@ -442,12 +454,12 @@ WasInput::OnDeferredRead() noexcept
 
 WasInput *
 was_input_new(struct pool &pool, EventLoop &event_loop, FileDescriptor fd,
-	      WasInputHandler &handler) noexcept
+	      WasInputHandler &handler, bool check_excess) noexcept
 {
 	assert(fd.IsDefined());
 
 	return NewFromPool<WasInput>(pool, pool, event_loop, fd,
-				     handler);
+				     handler, check_excess);
 }
 
 inline void

@@ -193,7 +193,7 @@ TEST(WasInput, FillBucketListReleaseFails)
 
 	FailingReleaseHandler handler;
 	handler.input = was_input_new(instance.root_pool, instance.event_loop,
-				      r, handler);
+				      r, handler, true);
 
 	/* announce the exact length, so that reading the payload
 	   makes CanRelease() true */
@@ -248,7 +248,7 @@ TEST(WasInput, FillBucketListReleaseSucceeds)
 
 	SucceedingReleaseHandler handler;
 	handler.input = was_input_new(instance.root_pool, instance.event_loop,
-				      r, handler);
+				      r, handler, true);
 
 	ASSERT_TRUE(was_input_set_length(handler.input, payload.size()));
 
@@ -289,7 +289,7 @@ TEST(WasInput, CloseWhileReleasingPipe)
 
 	FailingReleaseHandler handler;
 	handler.input = was_input_new(instance.root_pool, instance.event_loop,
-				      r, handler);
+				      r, handler, true);
 
 	/* announce the exact length; the pipe is released only after
 	   the last chunk was submitted to the #IstreamHandler */

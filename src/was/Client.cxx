@@ -954,7 +954,11 @@ WasClient::WasClient(struct pool &_pool, struct pool &_caller_pool,
 		 : nullptr),
 	 response(http_method_is_empty(method)
 		  ? nullptr
-		  : was_input_new(_pool, control.GetEventLoop(), input_fd, *this))
+		  /* check_excess=true: we have not sent another
+		     request yet, so anything past the announced
+		     length is a protocol error */
+		  : was_input_new(_pool, control.GetEventLoop(), input_fd, *this,
+				  true))
 {
 	cancel_ptr = *this;
 
