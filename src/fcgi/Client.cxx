@@ -31,6 +31,7 @@
 #include "io/UniqueFileDescriptor.hxx"
 #include "io/SpliceSupport.hxx"
 #include "util/DestructObserver.hxx"
+#include "util/NumberParser.hxx"
 #include "util/StringAPI.hxx"
 #include "util/StringSplit.hxx"
 #include "util/StringStrip.hxx"
@@ -665,12 +666,12 @@ FcgiClient::SubmitResponse() noexcept
 	response.remaining.SetUnknown();
 	p = response.headers.Remove(content_length_header);
 	if (p != nullptr) {
-		char *endptr;
-		errno = 0;
-		unsigned long long l = strtoull(p, &endptr, 10);
-		if (endptr > p && *endptr == 0 && errno != ERANGE &&
-		    std::cmp_less_equal(l, std::numeric_limits<off_t>::max()))
-			response.remaining.SetKnown(l);
+		/* only digits; a sign or trailing garbage would frame
+		   the response body differently than the server
+		   intended */
+		if (const auto l = ParseInteger<uint_least64_t>(p);
+		    l && std::cmp_less_equal(*l, std::numeric_limits<off_t>::max()))
+			response.remaining.SetKnown(*l);
 	}
 
 	const DestructObserver destructed{*this};
