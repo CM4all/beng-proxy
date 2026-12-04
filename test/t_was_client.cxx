@@ -175,6 +175,18 @@ public:
 		 * pending.
 		 */
 		PREMATURE_AT_END,
+
+		/**
+		 * Announce a response body which is larger than the
+		 * data really sent on the pipe.
+		 */
+		LENGTH_TOO_LARGE,
+
+		/**
+		 * Announce a response body which is smaller than the
+		 * data really sent on the pipe.
+		 */
+		LENGTH_TOO_SMALL,
 	};
 
 private:
@@ -339,6 +351,26 @@ MalformedPrematureWasServer::OnWasControlPacket(enum was_command cmd,
 
 			defer_premature.Schedule(std::chrono::milliseconds(10));
 			break;
+
+		case Mode::LENGTH_TOO_LARGE:
+			/* announce 1 kB, but send only 5 bytes and
+			   then close the pipe */
+			if (!control.Send(WAS_COMMAND_DATA) ||
+			    !control.SendUint64(WAS_COMMAND_LENGTH, 1024))
+				return false;
+
+			socket.output.Write(AsBytes("hello"sv));
+			socket.output.Close();
+			break;
+
+		case Mode::LENGTH_TOO_SMALL:
+			/* announce 5 bytes, but send 11 */
+			if (!control.Send(WAS_COMMAND_DATA) ||
+			    !control.SendUint64(WAS_COMMAND_LENGTH, 5))
+				return false;
+
+			socket.output.Write(AsBytes("hello world"sv));
+			break;
 		}
 
 		return true;
@@ -413,6 +445,16 @@ public:
 								   MakeWasSocket(),
 								   handler,
 								   MalformedPrematureWasServer::Mode::PREMATURE_AT_END);
+	}
+
+	WasConnection(struct pool &pool, EventLoop &_event_loop,
+		      MalformedPrematureWasServer::Mode mode)
+		:event_loop(_event_loop)
+	{
+		WasServerHandler &handler = *this;
+		server2 = NewFromPool<MalformedPrematureWasServer>(pool, event_loop,
+								   MakeWasSocket(),
+								   handler, mode);
 	}
 
 	WasConnection(struct pool &pool, EventLoop &_event_loop,
@@ -520,6 +562,8 @@ struct WasFactory {
 	static constexpr ClientTestOptions options{
 		.have_chunked_request_body = true,
 		.can_cancel_request_body = true,
+		.enable_premature_end = true,
+		.enable_excess_data = true,
 		.enable_valid_premature = true,
 		.enable_malformed_premature = true,
 		.no_early_release_socket = true, // TODO: improve the WAS client
@@ -553,6 +597,16 @@ struct WasFactory {
 
 	auto *NewHold(struct pool &pool, EventLoop &event_loop) {
 		return new WasConnection(pool, event_loop, RunHold);
+	}
+
+	auto *NewPrematureEnd(struct pool &pool, EventLoop &event_loop) {
+		return new WasConnection(pool, event_loop,
+					 MalformedPrematureWasServer::Mode::LENGTH_TOO_LARGE);
+	}
+
+	auto *NewExcessData(struct pool &pool, EventLoop &event_loop) {
+		return new WasConnection(pool, event_loop,
+					 MalformedPrematureWasServer::Mode::LENGTH_TOO_SMALL);
 	}
 
 	auto *NewBlock(struct pool &pool, EventLoop &event_loop) {
