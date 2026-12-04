@@ -39,16 +39,17 @@
 #include "util/Cast.hxx"
 #include "util/CharUtil.hxx"
 #include "util/DestructObserver.hxx"
+#include "util/NumberParser.hxx"
 #include "util/SpanCast.hxx"
 #include "util/StringCompare.hxx"
 #include "util/StringSplit.hxx"
 #include "util/StringStrip.hxx"
 #include "util/Exception.hxx"
 
-#include <utility> // for std::unreachable()
+#include <limits>
+#include <utility> // for std::unreachable(), std::cmp_less_equal()
 
 #include <assert.h>
-#include <stdlib.h>
 #include <sys/uio.h>
 #include <errno.h>
 #include <string.h>
@@ -907,16 +908,19 @@ HttpClient::HeadersFinished()
 			}
 			content_length = (off_t)-1;
 		} else {
-			char *endptr;
-			content_length = (off_t)strtoull(content_length_string,
-							 &endptr, 10);
-			if (endptr == content_length_string || *endptr != 0 ||
-			    content_length < 0) [[unlikely]] {
+			/* RFC 9110 8.6 allows only digits here; a sign
+			   or trailing garbage means the sender and we
+			   may disagree on where the body ends */
+			const auto length = ParseInteger<uint_least64_t>(content_length_string);
+			if (!length ||
+			    !std::cmp_less_equal(*length, std::numeric_limits<off_t>::max())) [[unlikely]] {
 				stopwatch.RecordEvent("malformed");
 
 				throw HttpClientError(HttpClientErrorCode::UNSPECIFIED,
 						      "invalid Content-Length header in response");
 			}
+
+			content_length = *length;
 
 			if (content_length == 0) {
 				response.state = Response::State::END;
