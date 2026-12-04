@@ -10,6 +10,8 @@
 #include "bp/WidgetLookupProcessor.hxx"
 #include "widget/Inline.hxx"
 #include "widget/Widget.hxx"
+#include "widget/Registry.hxx"
+#include "strmap.hxx"
 #include "widget/Ptr.hxx"
 #include "widget/Class.hxx"
 #include "widget/View.hxx"
@@ -44,6 +46,11 @@ using std::string_view_literals::operator""sv;
  *
  */
 
+/**
+ * The headers of the widget which was embedded last.
+ */
+static const StringMap *last_widget_headers;
+
 UnusedIstreamPtr
 embed_inline_widget(struct pool &pool,
 		    SharedPoolPtr<WidgetContext>,
@@ -51,6 +58,8 @@ embed_inline_widget(struct pool &pool,
 		    [[maybe_unused]] bool plain_text,
 		    Widget &widget) noexcept
 {
+	last_widget_headers = widget.from_template.headers;
+
 	const char *s = widget.GetIdPath();
 	if (s == nullptr)
 		s = "widget";
@@ -169,12 +178,17 @@ Process(std::string_view html, unsigned options, bool root=false)
 	FailingTranslationService translation_service;
 	FailingResourceLoader resource_loader;
 
+	/* a widget registry is needed only to make the parser
+	   recognize <c:widget>; our embed_inline_widget() stub never
+	   looks up a class */
+	WidgetRegistry widget_registry{instance.root_pool, translation_service};
+
 	auto ctx = SharedPoolPtr<WidgetContext>::Make
 		(*pool, instance.event_loop,
 		 nullptr,
 		 translation_service,
 		 resource_loader, resource_loader,
-		 nullptr,
+		 &widget_registry,
 		 nullptr, nullptr,
 		 "localhost:8080",
 		 "localhost:8080",
@@ -281,4 +295,51 @@ TEST(Processor, StyleRewritten)
 	EXPECT_EQ(Process(R"html(<p style="background: url('a.png')">x</p>)html"sv,
 			  style_options),
 		  R"html(<p style="background: url('REWRITTEN')">x</p>)html"sv);
+}
+
+/**
+ * Embed a widget which sets one request header, and return whether
+ * that header was accepted.
+ */
+static bool
+WidgetHeaderAccepted(const char *name)
+{
+	const std::string html = std::string{R"(<c:widget type="foo"><c:header name=")"} +
+		name + R"(" value="bar"/></c:widget>)";
+
+	last_widget_headers = nullptr;
+	Process(html, PROCESSOR_CONTAINER);
+
+	return last_widget_headers != nullptr &&
+		!last_widget_headers->IsEmpty();
+}
+
+TEST(Processor, WidgetHeaderAllowed)
+{
+	for (const char *name : {"X-Foo", "x-foo", "X-FOO",
+				 /* still allowed because at least one
+				    widget relies on it */
+				 "X-CM4all-View", "x-cm4all-view",
+				 "X-CM4ALL-VIEW"})
+		EXPECT_TRUE(WidgetHeaderAccepted(name)) << name;
+}
+
+/**
+ * Header names which beng-proxy generates itself must be rejected,
+ * no matter how they are spelled.
+ */
+TEST(Processor, WidgetHeaderReserved)
+{
+	for (const char *name : {"x-cm4all-althost", "X-CM4all-AltHost",
+				 "x-cm4all-chain", "X-CM4all-Chain",
+				 "x-cm4all-csrf-token", "X-CM4all-CSRF-Token",
+				 "x-cm4all-host", "X-CM4all-Host",
+				 "x-cm4all-https", "X-CM4all-HTTPS",
+				 "x-cm4all-docroot", "X-CM4all-DocRoot",
+				 "x-cm4all-beng-user", "X-CM4all-BENG-User",
+				 "x-cm4all-widget-foo", "X-CM4all-Widget-Foo",
+				 "x-forwarded-for", "X-Forwarded-For",
+				 /* not "X-" at all */
+				 "Host", "host"})
+		EXPECT_FALSE(WidgetHeaderAccepted(name)) << name;
 }
