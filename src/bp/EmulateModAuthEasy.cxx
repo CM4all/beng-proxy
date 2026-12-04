@@ -13,21 +13,22 @@
 #include "http/IncomingRequest.hxx"
 #include "translation/Vary.hxx"
 #include "istream/FileIstream.hxx"
+#include "io/BufferedReader.hxx"
+#include "io/FdReader.hxx"
 #include "io/FileAt.hxx"
 #include "io/FileDescriptor.hxx"
+#include "io/UniqueFileDescriptor.hxx"
 #include "util/StringAPI.hxx"
 #include "util/StringCompare.hxx"
 #include "util/StringSplit.hxx"
 #include "util/StringStrip.hxx"
 #include "util/CharUtil.hxx"
-#include "util/ScopeExit.hxx"
 
 #include <sodium.h>
 
 #include <assert.h>
 #include <fcntl.h>
 #include <stdlib.h>
-#include <stdio.h>
 #include <sys/stat.h>
 
 static void
@@ -141,7 +142,7 @@ VerifyPassword(const char *crypted_password,
 	return StringIsEqual(p, crypted_password);
 }
 
-static FILE *
+static UniqueFileDescriptor
 OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 		const char *path,
 		const char *sibling_name)
@@ -156,7 +157,7 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 		const std::string_view sibling_name_v{sibling_name};
 
 		if (base_relative.size() + parent.size() + sibling_name_v.size() >= sizeof(buffer))
-			return nullptr;
+			return {};
 
 		char *i = buffer;
 		if (*path != '/')
@@ -168,23 +169,21 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 		sibling_name = buffer;
 	}
 
-	FileDescriptor fd;
+	UniqueFileDescriptor fd;
 	if (!fd.Open({directory, sibling_name}, O_RDONLY|O_NOFOLLOW))
-		return nullptr;
+		return {};
 
-	return fdopen(fd.Get(), "r");
+	return fd;
 }
 
 static bool
 CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 		   const StringMap &request_headers, const char *html_path)
 {
-	FILE *file = OpenSiblingFile(directory, base_relative,
-				     html_path, ".access");
-	if (file == nullptr)
+	const auto fd = OpenSiblingFile(directory, base_relative,
+					html_path, ".access");
+	if (!fd.IsDefined())
 		return true;
-
-	AtScopeExit(file) { fclose(file); };
 
 	const char *authorization = request_headers.Get(authorization_header);
 	if (authorization == nullptr)
@@ -197,12 +196,18 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 	const std::string_view username = basic_auth.first;
 	const auto given_password = basic_auth.second.c_str();
 
-	char buffer[4096];
-	while (fgets(buffer, sizeof(buffer), file) != nullptr) {
-		char *line = Strip(buffer);
-		const char *crypted_password = CheckUsername(line, username);
-		if (crypted_password != nullptr)
-			return VerifyPassword(crypted_password, given_password);
+	try {
+		FdReader fd_reader{fd};
+		BufferedReader buffered_reader{fd_reader};
+
+		while (char *line = buffered_reader.ReadLine()) {
+			line = Strip(line);
+			const char *crypted_password = CheckUsername(line, username);
+			if (crypted_password != nullptr)
+				return VerifyPassword(crypted_password,
+						      given_password);
+		}
+	} catch (...) {
 	}
 
 	return false;
