@@ -1,6 +1,7 @@
 cm4all-beng-proxy (22.5) unstable; urgency=low
 
   * widget: check reserved "c:header" names case-insensitively
+  * http_server: reject malformed Content-Length request headers
   * http_cache: give up storing a response body after two minutes
   * certdb: new option --ml-dsa generates ML-DSA keys
   * ssl: verify the certificate of outgoing TLS connections

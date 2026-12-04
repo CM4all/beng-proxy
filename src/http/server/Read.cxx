@@ -14,6 +14,7 @@
 #include "http/HeaderParser.hxx"
 #include "istream/istream_null.hxx"
 #include "http/List.hxx"
+#include "util/NumberParser.hxx"
 #include "util/SpanCast.hxx"
 #include "util/StringAPI.hxx"
 #include "util/StringCompare.hxx"
@@ -22,10 +23,10 @@
 #include "AllocatorPtr.hxx"
 
 #include <iterator> // for std::next()
-#include <utility> // for std::unreachable()
+#include <limits>
+#include <utility> // for std::unreachable(), std::cmp_less_equal()
 
 #include <string.h>
-#include <stdlib.h>
 #include <errno.h>
 
 using std::string_view_literals::operator""sv;
@@ -295,13 +296,17 @@ HttpServerConnection::HeadersFinished(bool has_more) noexcept
 
 			return true;
 		} else {
-			char *endptr;
-
-			content_length = (off_t)strtoull(content_length_string, &endptr, 10);
-			if (*endptr != 0 || content_length < 0) [[unlikely]] {
+			/* RFC 9110 8.6 allows only digits here; a sign
+			   or trailing garbage means the sender and we
+			   may disagree on where the body ends */
+			const auto length = ParseInteger<uint_least64_t>(content_length_string);
+			if (!length ||
+			    !std::cmp_less_equal(*length, std::numeric_limits<off_t>::max())) [[unlikely]] {
 				ProtocolError("invalid Content-Length header in HTTP request");
 				return false;
 			}
+
+			content_length = *length;
 
 			if (content_length == 0) {
 				/* empty body */
