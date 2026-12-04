@@ -5,6 +5,7 @@ cm4all-beng-proxy (22.5) unstable; urgency=low
   * http_client: reject malformed Content-Length response headers
   * fcgi: ignore malformed Content-Length response headers
   * cgi: ignore malformed Content-Length response headers
+  * nghttp2: ignore malformed content-length headers
   * http_cache: give up storing a response body after two minutes
   * certdb: new option --ml-dsa generates ML-DSA keys
   * ssl: verify the certificate of outgoing TLS connections

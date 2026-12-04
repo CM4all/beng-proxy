@@ -32,6 +32,7 @@
 #include "net/log/ContentType.hxx"
 #include "util/ByteSizes.hxx"
 #include "util/Cancellable.hxx"
+#include "util/NumberParser.hxx"
 #include "util/StaticVector.hxx"
 #include "stopwatch.hxx"
 #include "product.h" // for BRIEF_PRODUCT_TOKEN
@@ -618,12 +619,13 @@ ServerConnection::Request::OnReceiveRequest(bool has_request_body) noexcept
 
 		const char *content_length = headers.Remove(content_length_header);
 		if (content_length != nullptr) {
-			char *endptr;
-			auto length = strtoull(content_length, &endptr, 10);
-			if (endptr > content_length && *endptr == 0)
+			/* only digits; strtoull() used to accept a
+			   sign and wrap "-1" around to a length of
+			   16 EiB */
+			if (const auto length = ParseInteger<uint_least64_t>(content_length))
 				body = NewIstreamPtr<LengthIstream>(pool,
 								    std::move(body),
-								    length);
+								    *length);
 		}
 
 		wait_tracker.Set(GetEventLoop(), WAIT_RECEIVE_REQUEST);

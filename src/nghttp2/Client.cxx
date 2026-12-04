@@ -486,12 +486,13 @@ ClientConnection::Request::SubmitResponse(bool has_response_body) noexcept
 		const char *content_length =
 			response_headers.Remove(content_length_header);
 		if (content_length != nullptr) {
-			char *endptr;
-			auto length = strtoull(content_length, &endptr, 10);
-			if (endptr > content_length && *endptr == 0)
+			/* only digits; strtoull() used to accept a
+			   sign and wrap "-1" around to a length of
+			   16 EiB */
+			if (const auto length = ParseInteger<uint_least64_t>(content_length))
 				body = NewIstreamPtr<LengthIstream>(alloc.GetPool(),
 								    std::move(body),
-								    length);
+								    *length);
 		}
 
 		state = State::BODY;
