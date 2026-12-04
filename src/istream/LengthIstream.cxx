@@ -4,7 +4,9 @@
 
 #include "LengthIstream.hxx"
 #include "Bucket.hxx"
+#include "io/FileDescriptor.hxx"
 
+#include <cassert>
 #include <stdexcept>
 
 IstreamLength
@@ -73,6 +75,8 @@ LengthIstream::_ConsumeBucketList(std::size_t nbytes) noexcept
 void
 LengthIstream::_ConsumeDirect(std::size_t nbytes) noexcept
 {
+	assert(std::cmp_less_equal(nbytes, remaining));
+
 	remaining -= nbytes;
 	ForwardIstream::_ConsumeDirect(nbytes);
 }
@@ -89,6 +93,27 @@ LengthIstream::OnData(std::span<const std::byte> src) noexcept
 	if (nbytes > 0)
 		remaining -= nbytes;
 	return nbytes;
+}
+
+IstreamDirectResult
+LengthIstream::OnDirect(FdType type, FileDescriptor fd, off_t offset,
+			std::size_t max_length, bool then_eof) noexcept
+{
+	if (remaining == 0) {
+		DestroyError(std::make_exception_ptr(std::runtime_error("Too much data in stream")));
+		return IstreamDirectResult::CLOSED;
+	}
+
+	if (std::cmp_greater(max_length, remaining)) {
+		max_length = remaining;
+
+		/* our input continues past our end, so its
+		   end-of-file is not after max_length bytes */
+		then_eof = false;
+	}
+
+	return ForwardIstream::OnDirect(type, fd, offset, max_length,
+					then_eof);
 }
 
 void
