@@ -25,6 +25,7 @@
 #include "pool/Holder.hxx"
 #include "AllocatorPtr.hxx"
 #include "lib/fmt/RuntimeError.hxx"
+#include "event/CoarseTimerEvent.hxx"
 #include "event/FarTimerEvent.hxx"
 #include "event/Loop.hxx"
 #include "io/Logger.hxx"
@@ -43,6 +44,14 @@
 using std::string_view_literals::operator""sv;
 
 static constexpr Event::Duration http_cache_compress_interval = std::chrono::minutes(10);
+
+/**
+ * The timeout for storing a response body.  Until the body ends, the
+ * store pins a worst-case Rubber allocation, and its progress depends
+ * on both the server and the client; after this timeout expires, the
+ * cache gives up and doesn't store the response.
+ */
+static constexpr Event::Duration http_cache_store_timeout = std::chrono::minutes(2);
 
 static constexpr bool
 IsModifyingMethod(HttpMethod method) noexcept
@@ -107,6 +116,12 @@ private:
 
 	CancellablePointer cancel_ptr;
 
+	/**
+	 * This event is scheduled by the response callback, and limits
+	 * the duration for receiving the response body.
+	 */
+	CoarseTimerEvent timeout_event;
+
 	const bool eager_cache;
 
 public:
@@ -170,6 +185,8 @@ private:
 	void Destroy() noexcept {
 		this->~HttpCacheRequest();
 	}
+
+	void OnTimeout() noexcept;
 
 	/* virtual methods from class Cancellable */
 	void Cancel() noexcept override;
@@ -746,6 +763,8 @@ HttpCacheRequest::OnHttpResponse(HttpStatus status, StringMap &&_headers,
 
 		cache.AddRequest(*this);
 
+		timeout_event.Schedule(http_cache_store_timeout);
+
 		sink_rubber_new(pool, AddTeeIstream(tee, false),
 				cache.GetRubber(), cacheable_size_limit,
 				*this,
@@ -808,6 +827,7 @@ HttpCacheRequest::HttpCacheRequest(PoolPtr &&_pool,
 	 handler(_handler),
 	 request_info(_request_info),
 	 document(_document), lease(std::move(_lease)),
+	 timeout_event(_cache.GetEventLoop(), BIND_THIS_METHOD(OnTimeout)),
 	 eager_cache(_eager_cache)
 {
 }
@@ -855,6 +875,17 @@ HttpCacheRequest::AbortRubberStore() noexcept
 {
 	cancel_ptr.Cancel();
 	Destroy();
+}
+
+inline void
+HttpCacheRequest::OnTimeout() noexcept
+{
+	/* receiving the response body has taken too long already;
+	   don't store this resource */
+	LogConcat(4, "HttpCache", "timeout ", key.value);
+
+	cache.RemoveRequest(*this);
+	AbortRubberStore();
 }
 
 inline
