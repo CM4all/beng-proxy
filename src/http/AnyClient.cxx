@@ -479,6 +479,8 @@ AnyHttpClient::SendRequest(struct pool &pool,
 		if (ssl_client_factory == nullptr)
 			throw std::runtime_error("SSL support is disabled");
 
+		constexpr bool ssl_verify = true;
+
 		auto alpn = address.http2
 			? SslClientAlpn::HTTP_2
 			: SslClientAlpn::HTTP_ANY;
@@ -488,7 +490,7 @@ AnyHttpClient::SendRequest(struct pool &pool,
 								   *ssl_client_factory,
 								   GetHostWithoutPort(pool, address),
 								   address.certificate,
-								   true, alpn);
+								   ssl_verify, alpn);
 
 #ifdef HAVE_NGHTTP2
 		if (!address.http2) {
