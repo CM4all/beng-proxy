@@ -13,7 +13,10 @@
 #include "istream/HeadIstream.hxx"
 #include "istream/BlockIstream.hxx"
 #include "istream/Sink.hxx"
+#include "istream/PipeLeaseIstream.hxx"
+#include "pipe/Lease.hxx"
 #include "pool/pool.hxx"
+#include "util/SpanCast.hxx"
 
 #include <exception>
 
@@ -191,4 +194,110 @@ TEST(LengthIstream, TooShort_Push)
 	EXPECT_EQ(sink.n_error, 1u);
 	EXPECT_TRUE(sink.error);
 	EXPECT_FALSE(sink.HasInput());
+}
+
+namespace {
+
+/**
+ * A sink which reads through the "direct" (file descriptor) path and
+ * records the largest #max_length it was ever offered.
+ */
+class DirectSink final : public IstreamSink {
+public:
+	std::size_t max_offered = 0, consumed = 0;
+
+	unsigned n_eof = 0, n_error = 0;
+
+	std::exception_ptr error;
+
+	explicit DirectSink(UnusedIstreamPtr &&_input) noexcept
+		:IstreamSink(std::move(_input))
+	{
+		input.SetDirect(FdTypeMask(FdType::FD_PIPE));
+	}
+
+	using IstreamSink::HasInput;
+
+	void Read() noexcept {
+		input.Read();
+	}
+
+private:
+	/* virtual methods from class IstreamHandler */
+	std::size_t OnData(std::span<const std::byte> src) noexcept override {
+		consumed += src.size();
+		return src.size();
+	}
+
+	IstreamDirectResult OnDirect(FdType, FileDescriptor fd, off_t,
+				     std::size_t max_length,
+				     bool) noexcept override {
+		if (max_length > max_offered)
+			max_offered = max_length;
+
+		std::byte buffer[64];
+		std::span<std::byte> w{buffer};
+		if (w.size() > max_length)
+			w = w.first(max_length);
+
+		const auto nbytes = fd.Read(w);
+		if (nbytes <= 0)
+			return nbytes < 0
+				? IstreamDirectResult::ERRNO
+				: IstreamDirectResult::END;
+
+		consumed += nbytes;
+		input.ConsumeDirect(nbytes);
+		return IstreamDirectResult::OK;
+	}
+
+	void OnEof() noexcept override {
+		ClearInput();
+		++n_eof;
+	}
+
+	void OnError(std::exception_ptr &&_error) noexcept override {
+		ClearInput();
+		++n_error;
+		error = std::move(_error);
+	}
+};
+
+} // anonymous namespace
+
+/**
+ * The input has more data in its pipe than the declared length.  That
+ * surplus must never be offered to the handler.
+ */
+TEST(LengthIstream, TooLong_Direct)
+{
+	static constexpr auto data = "hello world"sv;
+
+	Instance instance;
+
+	auto pool = pool_new_linear(instance.root_pool, "test", 8192);
+
+	PipeLease pl{nullptr};
+	pl.Create();
+	ASSERT_EQ(pl.GetWriteFd().Write(AsBytes(data)),
+		  static_cast<ssize_t>(data.size()));
+
+	auto input = NewIstreamPtr<PipeLeaseIstream>(pool, std::move(pl),
+						     data.size());
+
+	DirectSink sink{NewIstreamPtr<LengthIstream>(pool, std::move(input),
+						     5)};
+
+	for (unsigned i = 0; i < 8 && sink.HasInput(); ++i)
+		sink.Read();
+
+	/* the handler was never offered more than the declared
+	   length ... */
+	EXPECT_EQ(sink.max_offered, 5u);
+	EXPECT_EQ(sink.consumed, 5u);
+
+	/* ... and the surplus was reported as an error */
+	EXPECT_EQ(sink.n_eof, 0u);
+	EXPECT_EQ(sink.n_error, 1u);
+	EXPECT_TRUE(sink.error);
 }
