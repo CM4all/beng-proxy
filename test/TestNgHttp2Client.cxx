@@ -63,6 +63,18 @@ public:
 		 * "200 OK" with a body, then the connection is closed.
 		 */
 		CLOSE_AFTER_BODY,
+
+		/**
+		 * "200 OK" with a "content-length" header which is
+		 * larger than the body that follows.
+		 */
+		CONTENT_LENGTH_TOO_LARGE,
+
+		/**
+		 * "200 OK" with a "content-length" header which is
+		 * smaller than the body that follows.
+		 */
+		CONTENT_LENGTH_TOO_SMALL,
 	};
 
 private:
@@ -124,6 +136,26 @@ private:
 			{
 				const nghttp2_nv nv[] = {
 					NgHttp2::MakeNv(":status"sv, "200"sv),
+				};
+
+				nghttp2_data_provider dp{};
+				dp.read_callback = ReadCallback;
+
+				nghttp2_submit_response(session, stream_id,
+							nv, std::size(nv), &dp);
+			}
+
+			break;
+
+		case Mode::CONTENT_LENGTH_TOO_LARGE:
+		case Mode::CONTENT_LENGTH_TOO_SMALL:
+			{
+				const nghttp2_nv nv[] = {
+					NgHttp2::MakeNv(":status"sv, "200"sv),
+					NgHttp2::MakeNv("content-length"sv,
+							mode == Mode::CONTENT_LENGTH_TOO_LARGE
+							? "1024"sv
+							: "3"sv),
 				};
 
 				nghttp2_data_provider dp{};
@@ -225,6 +257,8 @@ private:
 		switch (s.mode) {
 		case Mode::TRAILER:
 		case Mode::INFORMATIONAL:
+		case Mode::CONTENT_LENGTH_TOO_LARGE:
+		case Mode::CONTENT_LENGTH_TOO_SMALL:
 			break;
 
 		case Mode::RST_AFTER_BODY:
@@ -254,10 +288,14 @@ private:
 		std::copy(response_body.begin(), response_body.end(),
 			  (char *)buf);
 
-		/* NO_END_STREAM because the stream is terminated by
-		   the trailer HEADERS frame, by RST_STREAM or by
-		   closing the connection */
-		*data_flags = NGHTTP2_DATA_FLAG_EOF|NGHTTP2_DATA_FLAG_NO_END_STREAM;
+		*data_flags = NGHTTP2_DATA_FLAG_EOF;
+
+		if (s.mode != Mode::CONTENT_LENGTH_TOO_LARGE &&
+		    s.mode != Mode::CONTENT_LENGTH_TOO_SMALL)
+			/* NO_END_STREAM because the stream is
+			   terminated by the trailer HEADERS frame, by
+			   RST_STREAM or by closing the connection */
+			*data_flags |= NGHTTP2_DATA_FLAG_NO_END_STREAM;
 
 		if (s.mode == Mode::TRAILER) {
 			const nghttp2_nv nv[] = {
@@ -492,6 +530,69 @@ TEST(NgHttp2Client, InformationalResponse)
 	EXPECT_EQ(handler.status, HttpStatus::OK);
 	EXPECT_EQ(handler.headers.count("x-final"), 1u);
 	EXPECT_FALSE(handler.error);
+}
+
+/**
+ * The server declares a "content-length" which does not match the
+ * response body it really sends.
+ */
+static void
+RunContentLengthMismatch(FakeServer::Mode mode,
+			 CountingHttpResponseHandler &handler,
+			 Instance &instance)
+{
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	FakeServer server{instance.event_loop, std::move(server_fd), mode};
+
+	MyConnectionHandler connection_handler;
+	NgHttp2::ClientConnection connection{
+		std::make_unique<FilteredSocket>(instance.event_loop,
+						 std::move(client_fd),
+						 FdType::FD_SOCKET),
+		connection_handler,
+	};
+
+	const AllocatorPtr alloc{handler.pool};
+
+	StringMap request_headers;
+	request_headers.Add(alloc, "host", "localhost");
+
+	CancellablePointer cancel_ptr;
+	connection.SendRequest(alloc, nullptr,
+			       HttpMethod::GET, "/",
+			       std::move(request_headers), {},
+			       handler, cancel_ptr);
+
+	instance.event_loop.Run();
+}
+
+TEST(NgHttp2Client, ContentLengthTooLarge)
+{
+	Instance instance;
+	CountingHttpResponseHandler handler{instance.root_pool,
+					    instance.event_loop};
+
+	RunContentLengthMismatch(FakeServer::Mode::CONTENT_LENGTH_TOO_LARGE,
+				 handler, instance);
+
+	EXPECT_EQ(handler.status, HttpStatus::OK);
+	EXPECT_EQ(handler.state, RecordingHttpResponseHandler::State::BODY_ERROR);
+	EXPECT_TRUE(handler.error);
+}
+
+TEST(NgHttp2Client, ContentLengthTooSmall)
+{
+	Instance instance;
+	CountingHttpResponseHandler handler{instance.root_pool,
+					    instance.event_loop};
+
+	RunContentLengthMismatch(FakeServer::Mode::CONTENT_LENGTH_TOO_SMALL,
+				 handler, instance);
+
+	EXPECT_EQ(handler.status, HttpStatus::OK);
+	EXPECT_EQ(handler.state, RecordingHttpResponseHandler::State::BODY_ERROR);
+	EXPECT_TRUE(handler.error);
 }
 
 /**
