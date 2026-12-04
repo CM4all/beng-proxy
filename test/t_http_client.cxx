@@ -115,6 +115,7 @@ struct HttpClientFactory {
 		.have_expect_100 = true,
 		.enable_buckets = true,
 		.enable_close_ignored_request_body = true,
+		.enable_premature_end = true,
 	};
 
 	SocketFilterFactoryPtr socket_filter_factory;
@@ -261,6 +262,28 @@ struct HttpClientFactory {
 				    "transfer-encoding: chunked\r\n"
 				    "\r\n"
 				    "6\r\nfoobar\r\n"sv);
+	}
+
+	/**
+	 * A response which declares a "Content-Length" larger than
+	 * the body it actually sends.
+	 */
+	auto *NewPrematureEnd(struct pool &, EventLoop &event_loop) {
+		return NewForkWrite(event_loop, "HTTP/1.1 200 OK\r\n"
+				    "content-length: 524288\r\n"
+				    "\r\n"
+				    "hello"sv);
+	}
+
+	/**
+	 * A response which sends more body data than its
+	 * "Content-Length" declares.
+	 */
+	auto *NewExcessData(struct pool &, EventLoop &event_loop) {
+		return NewForkWrite(event_loop, "HTTP/1.1 200 OK\r\n"
+				    "content-length: 5\r\n"
+				    "\r\n"
+				    "hello world"sv);
 	}
 
 	auto *NewHold(struct pool &pool, EventLoop &event_loop) noexcept {
@@ -606,7 +629,42 @@ TYPED_TEST_P(HttpClientTest, TruncatedChunksBuckets)
 	EXPECT_TRUE(c.released);
 }
 
+/**
+ * The server sends more response body data than its "Content-Length"
+ * declares.  The surplus must not be passed to our caller, and the
+ * connection must not be reused, or else the surplus would be read as
+ * the response to the next request on this connection.
+ */
+TYPED_TEST_P(HttpClientTest, ExcessData)
+{
+	Instance instance;
+	TypeParam factory{instance.event_loop};
+	Context c{instance};
+
+	c.connection = factory.NewExcessData(*c.pool, c.event_loop);
+	c.connection->Request(c.pool, c,
+			      HttpMethod::GET, "/foo", {},
+			      nullptr, false,
+			      c, c.cancel_ptr);
+	pool_commit();
+
+	c.WaitForEnd();
+
+	EXPECT_EQ(c.status, HttpStatus::OK);
+	EXPECT_EQ(c.request_error, nullptr);
+
+	/* the body ends after the announced 5 bytes ... */
+	EXPECT_TRUE(c.body_eof);
+	EXPECT_EQ(c.consumed_body_data, 5);
+	EXPECT_EQ(c.body_error, nullptr);
+
+	/* ... and the rest is discarded with the connection */
+	EXPECT_TRUE(c.released);
+	EXPECT_EQ(c.lease_action, PutAction::DESTROY);
+}
+
 REGISTER_TYPED_TEST_SUITE_P(HttpClientTest,
+			    ExcessData,
 			    NoKeepalive,
 			    IgnoredRequestBody,
 			    Expect100ContinueSplice,
