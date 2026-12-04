@@ -110,6 +110,12 @@ Example::
 - ``ssl``: use HTTPS (HTTP over SSL/TLS) instead of plain HTTP for
   outgoing connections to members.
 
+- ``ssl_verify``: ``no`` accepts any certificate from the members
+  instead of verifying it against the system certificate store.  This
+  allows anybody who can intercept the connection to impersonate a
+  member; use it only for members whose certificate cannot be made
+  verifiable.
+
 - ``hsts``: ``yes`` generates a ``Strict-Transport-Security`` header
   in the first response of each connection.
 

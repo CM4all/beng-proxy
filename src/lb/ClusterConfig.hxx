@@ -80,6 +80,12 @@ struct LbClusterConfig {
 	bool ssl = false;
 
 	/**
+	 * Verify the certificate of the members?  Only relevant if
+	 * #ssl is set.
+	 */
+	bool ssl_verify = true;
+
+	/**
 	 * Send "Strict-Transport-Security" header?
 	 */
 	bool hsts = false;

@@ -656,6 +656,9 @@ LbConfigParser::Cluster::ParseLine(FileLineParser &line)
 			throw LineParser::Error{"SSL cannot be disabled at this point"};
 
 		config.ssl = value;
+	} else if (StringIsEqual(word, "ssl_verify")) {
+		config.ssl_verify = line.NextBool();
+		line.ExpectEnd();
 	} else if (StringIsEqual(word, "hsts")) {
 		config.hsts = line.NextBool();
 		line.ExpectEnd();

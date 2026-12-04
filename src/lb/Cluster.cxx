@@ -130,7 +130,7 @@ LbCluster::LbCluster(const LbClusterConfig &_config,
 			(context.fs_stock.GetEventLoop(),
 			 context.ssl_client_factory,
 			 config.http_host.empty() ? nullptr : config.http_host.c_str(),
-			 nullptr, true);
+			 nullptr, config.ssl_verify);
 
 #ifdef HAVE_AVAHI
 	if (config.HasZeroconf())
