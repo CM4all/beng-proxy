@@ -21,6 +21,7 @@
 #include "CertDatabase.hxx"
 #include "WrapKey.hxx"
 #include "lib/fmt/RuntimeError.hxx"
+#include "lib/openssl/EvpParam.hxx"
 #include "lib/openssl/Key.hxx"
 #include "lib/openssl/AltName.hxx"
 #include "lib/openssl/Name.hxx"
@@ -328,6 +329,8 @@ ParseKeyType(const char *s)
 {
 	if (StringIsEqual(s, "es256"))
 		return AcmeKeyType::ES256;
+	else if (StringIsEqual(s, "es384"))
+		return AcmeKeyType::ES384;
 	else if (StringIsEqual(s, "ml-dsa-65"))
 		return AcmeKeyType::ML_DSA_65;
 	else
@@ -340,6 +343,9 @@ GenerateKey(AcmeKeyType key_type)
 	switch (key_type) {
 	case AcmeKeyType::ES256:
 		return GenerateEcKey(NID_X9_62_prime256v1);
+
+	case AcmeKeyType::ES384:
+		return GenerateEcKey(NID_secp384r1);
 
 	case AcmeKeyType::ML_DSA_65:
 		return GenerateMlDsaKey();
@@ -416,18 +422,26 @@ AcmeNewOrder(const CertDatabaseConfig &db_config, const AcmeConfig &config,
 	progress();
 }
 
+static bool
+IsEcKey(const EVP_PKEY &key, int curve_nid)
+{
+	return EVP_PKEY_is_a(&key, "EC") && GetEcCurveNid(key) == curve_nid;
+}
+
 /**
  * Is this an existing key of the type we would generate now?
  */
-[[gnu::pure]]
 static bool
-AcceptKey(AcmeKeyType key_type, const EVP_PKEY &key) noexcept
+AcceptKey(AcmeKeyType key_type, const EVP_PKEY &key)
 {
 	/* EVP_PKEY_base_id() returns 0 for ML-DSA keys, therefore
 	   compare the type name */
 	switch (key_type) {
 	case AcmeKeyType::ES256:
-		return EVP_PKEY_is_a(&key, "EC");
+		return IsEcKey(key, NID_X9_62_prime256v1);
+
+	case AcmeKeyType::ES384:
+		return IsEcKey(key, NID_secp384r1);
 
 	case AcmeKeyType::ML_DSA_65:
 		return EVP_PKEY_is_a(&key, "ML-DSA-65");
@@ -637,7 +651,7 @@ Acme(std::span<const char *const> args)
 			"                use http-01 with this challenge directory\n"
 			"  --key-type NAME\n"
 			"                generate keys of this type: es256 (default),\n"
-			"                ml-dsa-65\n";
+			"                es384, ml-dsa-65\n";
 
 	const char *key_path = config.account_key_path.c_str();
 

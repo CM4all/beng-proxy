@@ -12,6 +12,7 @@
  */
 enum class AcmeKeyType {
 	ES256,
+	ES384,
 	ML_DSA_65,
 };
 
