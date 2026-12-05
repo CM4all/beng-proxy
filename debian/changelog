@@ -10,6 +10,7 @@ cm4all-beng-proxy (22.5) unstable; urgency=low
   * fcgi, cgi, nghttp2: ignore excessive announced body lengths
   * nghttp2: fix stuck request after libnghttp2 terminated the session
   * was: reject a response body which is larger than announced
+  * was: fix crash after an excessive LENGTH packet
   * http_cache: give up storing a response body after two minutes
   * istream: fix integer overflow in the stream length calculation
   * certdb: new option --key-type selects the generated key type

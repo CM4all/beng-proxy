@@ -494,15 +494,30 @@ WasClient::OnDeferredInputUpdate() noexcept
 		break;
 
 	case Response::PendingInputType::LENGTH:
-		if (!was_input_set_length(response.body, response.pending_size))
-			return;
+		if (response.pending) {
+			/* we can't let was_input report the error to
+			   its handler, because it cannot possibly have
+			   a handler yet; thus catch it and report it
+			   to the #HttpResponseHandler */
+			try {
+				if (!was_input_set_length_throw(response.body,
+								response.pending_size))
+					return;
+			} catch (...) {
+				response.body = nullptr;
+				AbortPending(std::current_exception());
+				return;
+			}
 
-		if (response.pending)
 			/* now that we know the length, we can finally
 			   submit the response (and don't need to wait
 			   for submit_response_timer to trigger
 			   that) */
 			SubmitPendingResponse();
+		} else if (!was_input_set_length(response.body,
+						 response.pending_size))
+			return;
+
 		break;
 
 	case Response::PendingInputType::PREMATURE:
