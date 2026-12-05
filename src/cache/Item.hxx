@@ -76,6 +76,19 @@ public:
 			std::chrono::system_clock::time_point system_now,
 			std::chrono::system_clock::time_point _expires) noexcept;
 
+	/**
+	 * Let this item expire earlier; never postpone the expiry.
+	 *
+	 * @return the (possibly unchanged) expiry
+	 */
+	std::chrono::steady_clock::time_point
+	ExpireEarlier(std::chrono::steady_clock::time_point _expires) noexcept {
+		if (_expires < expires)
+			expires = _expires;
+
+		return expires;
+	}
+
 	size_t GetSize() const noexcept {
 		return size;
 	}
