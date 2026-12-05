@@ -34,7 +34,7 @@ struct AcmeConfig {
 
 	bool alpn = false;
 
-	AcmeKeyType key_type = AcmeKeyType::ES256;
+	AcmeKeyType key_type = AcmeKeyType::ES384;
 
 	bool account_db = false;
 

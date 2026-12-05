@@ -650,8 +650,8 @@ Acme(std::span<const char *const> args)
 			"  --challenge-directory PATH\n"
 			"                use http-01 with this challenge directory\n"
 			"  --key-type NAME\n"
-			"                generate keys of this type: es256 (default),\n"
-			"                es384, ml-dsa-65\n";
+			"                generate keys of this type: es256,\n"
+			"                es384 (default), ml-dsa-65\n";
 
 	const char *key_path = config.account_key_path.c_str();
 
