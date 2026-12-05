@@ -19,6 +19,7 @@ cm4all-beng-proxy (22.5) unstable; urgency=low
   * ssl: prefer ChaCha20 if the client does
   * ssl: verify the certificate of outgoing TLS connections
   * ssl: escape X.509 names and reject null bytes
+  * translation: EXPIRE_TCACHE_TAG must not postpone the expiry
   * translation: deprecate EXTERNAL_SESSION_MANAGER
   * require OpenSSL 3.5
 

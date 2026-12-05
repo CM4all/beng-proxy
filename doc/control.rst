@@ -88,8 +88,8 @@ Commands
 
 - ``EXPIRE_TCACHE_TAG``: Expire (invalidate) all cache items (and
   other resources referenced by them, such as child processes) within
-  an arbitrary amount of time chosen by the recipient.  Payload is a
-  CACHE_TAG.
+  an arbitrary amount of time chosen by the recipient, but never later
+  than they would have expired anyway.  Payload is a CACHE_TAG.
 
   This combines ``TCACHE_INVALIDATE`` with ``FADE_CHILDREN`` and can
   be used if this affects thousands of child processes.  By allowing

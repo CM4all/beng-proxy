@@ -993,8 +993,7 @@ TranslationCache::ExpireTag(std::string_view tag, ExpireCallback callback) noexc
 	per_tag.for_each_key(tag, [callback, now](TranslateCacheItemTag &item_tag){
 		auto &item = item_tag.parent;
 		const auto delay = CalculateExpireDelayForSite(item.response.site);
-		const auto expires = now + delay;
-		item.SetExpires(expires);
+		const auto expires = item.ExpireEarlier(now + delay);
 		callback(item.response, expires);
 	});
 }
