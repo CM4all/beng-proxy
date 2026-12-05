@@ -354,8 +354,20 @@ WasServer::OnWasControlPacket(enum was_command cmd,
 			return false;
 		}
 
-		if (!was_input_set_length(request.body,
-					  LoadUnaligned<uint64_t>(payload.data()))) {
+		if (request.state == Request::State::PENDING) {
+			/* the request body has no handler yet, thus
+			   catch the error instead of letting
+			   was_input report it */
+			try {
+				was_input_set_length_throw(request.body,
+							   LoadUnaligned<uint64_t>(payload.data()));
+			} catch (...) {
+				request.body = nullptr;
+				AbortError(std::current_exception());
+				return false;
+			}
+		} else if (!was_input_set_length(request.body,
+						 LoadUnaligned<uint64_t>(payload.data()))) {
 			AbortProtocolError("invalid LENGTH packet");
 			return false;
 		}
