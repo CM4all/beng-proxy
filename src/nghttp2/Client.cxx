@@ -638,6 +638,14 @@ ClientConnection::AbortAllRequests(std::exception_ptr &&e) noexcept
 		requests.front().AbortError(std::exception_ptr{e});
 }
 
+void
+ClientConnection::SessionTerminated() noexcept
+{
+	AbortAllRequests(std::make_exception_ptr(SocketProtocolError{"HTTP/2 session terminated"}));
+
+	handler.OnNgHttp2ConnectionClosed();
+}
+
 ssize_t
 ClientConnection::SendCallback(std::span<const std::byte> src) noexcept
 {
@@ -704,7 +712,14 @@ ClientConnection::OnFrameRecvCallback(const nghttp2_frame &frame) noexcept
 BufferedResult
 ClientConnection::OnBufferedData()
 {
-	return ReceiveFromSocketBuffer(session.get(), *socket);
+	const auto result = ReceiveFromSocketBuffer(session.get(), *socket);
+
+	if (result != BufferedResult::DESTROYED && IsSessionDone(session.get())) {
+		SessionTerminated();
+		return BufferedResult::DESTROYED;
+	}
+
+	return result;
 }
 
 bool
@@ -719,7 +734,16 @@ ClientConnection::OnBufferedClosed() noexcept
 bool
 ClientConnection::OnBufferedWrite()
 {
-	return OnSocketWrite(session.get(), *socket);
+	if (!OnSocketWrite(session.get(), *socket))
+		return false;
+
+	if (IsSessionDone(session.get())) {
+		/* the terminating GOAWAY has been flushed */
+		SessionTerminated();
+		return false;
+	}
+
+	return true;
 }
 
 void

@@ -98,6 +98,12 @@ private:
 
 	void AbortAllRequests(std::exception_ptr &&e) noexcept;
 
+	/**
+	 * libnghttp2 has terminated the session; abort all requests
+	 * and close the connection.
+	 */
+	void SessionTerminated() noexcept;
+
 	ssize_t SendCallback(std::span<const std::byte> src) noexcept;
 
 	static ssize_t SendCallback(nghttp2_session *, const uint8_t *data,
