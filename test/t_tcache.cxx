@@ -1353,3 +1353,55 @@ TEST(TranslationCache, RegexTailNonCanonical)
 		.Base("/app/").InverseRegexTail("^admin/");
 	Cached(pool, cache, request2, response2);
 }
+
+namespace {
+
+struct ExpireCollector {
+	Event::TimePoint time;
+
+	unsigned n = 0;
+
+	void OnExpire(const TranslateResponse &,
+		      Event::TimePoint _time) noexcept {
+		time = _time;
+		++n;
+	}
+};
+
+} // anonymous namespace
+
+/**
+ * EXPIRE_TCACHE_TAG must not postpone the expiry of an item which
+ * expires earlier; repeating the command must not keep the item alive
+ * forever.
+ */
+TEST(TranslationCache, ExpireTag)
+{
+	Instance instance;
+	struct pool &pool = instance.root_pool;
+	auto &cache = instance.cache;
+
+	constexpr std::chrono::seconds max_age{1};
+
+	/* this site name yields a randomized expire delay of about
+	   two minutes, much more than max_age */
+	auto response = MakeResponse(pool).File("/var/www/index.html")
+		.Site("example.com").CacheTags({"bar"});
+	response.max_age = max_age;
+
+	const auto deadline = instance.event_loop.SteadyNow() + max_age;
+
+	Feed(pool, cache, MakeRequest("/"), response);
+
+	ExpireCollector collector;
+
+	cache.ExpireTag("bar"sv, BIND_METHOD(collector, &ExpireCollector::OnExpire));
+	ASSERT_EQ(collector.n, 1u);
+	EXPECT_LE(collector.time, deadline);
+
+	/* repeating the command must not move the expiry */
+	const auto first = collector.time;
+	cache.ExpireTag("bar"sv, BIND_METHOD(collector, &ExpireCollector::OnExpire));
+	ASSERT_EQ(collector.n, 2u);
+	EXPECT_LE(collector.time, first);
+}
