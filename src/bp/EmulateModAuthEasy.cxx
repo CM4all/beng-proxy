@@ -210,12 +210,20 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 		SizeLimitReader size_limit_reader{fd_reader, MAX_ACCESS_FILE_SIZE};
 		BufferedReader buffered_reader{size_limit_reader};
 
-		while (char *line = buffered_reader.ReadLine()) {
-			line = Strip(line);
-			const char *crypted_password = CheckUsername(line, username);
-			if (crypted_password != nullptr)
-				return VerifyPassword(crypted_password,
-						      given_password);
+		while (true) {
+			const std::string_view line = buffered_reader.ReadLineView();
+			if (line.data() == nullptr)
+				break;
+
+			const auto [name, crypted_password] =
+				Split(Strip(line), ':');
+			if (crypted_password.data() == nullptr ||
+			    !StringIsEqualIgnoreCase(name, username))
+				continue;
+
+			/* crypt() needs a null-terminated string */
+			return VerifyPassword(std::string{crypted_password}.c_str(),
+					      given_password);
 		}
 	} catch (...) {
 	}
