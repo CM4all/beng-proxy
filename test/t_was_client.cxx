@@ -187,6 +187,20 @@ public:
 		 * data really sent on the pipe.
 		 */
 		LENGTH_TOO_SMALL,
+
+		/**
+		 * Announce an absurd response body length.  Both
+		 * packets are written at once, so the client
+		 * evaluates the LENGTH while the response is still
+		 * "pending".
+		 */
+		PENDING_LENGTH_TOO_LARGE,
+
+		/**
+		 * Announce an absurd response body length after the
+		 * response was submitted to the #HttpResponseHandler.
+		 */
+		SUBMITTED_LENGTH_TOO_LARGE,
 	};
 
 private:
@@ -249,6 +263,11 @@ private:
 
 protected:
 	void SendPremature() noexcept {
+		if (mode == Mode::SUBMITTED_LENGTH_TOO_LARGE) {
+			control.SendUint64(WAS_COMMAND_LENGTH, UINT64_MAX);
+			return;
+		}
+
 		if (mode == Mode::PREMATURE_AT_END) {
 			/* write the control packet directly to the
 			   socket, because Was::Control would only defer
@@ -370,6 +389,26 @@ MalformedPrematureWasServer::OnWasControlPacket(enum was_command cmd,
 				return false;
 
 			socket.output.Write(AsBytes("hello world"sv));
+			break;
+
+		case Mode::PENDING_LENGTH_TOO_LARGE:
+			/* both packets are flushed together, so the
+			   client sees the LENGTH while the response
+			   is still "pending" */
+			if (!control.Send(WAS_COMMAND_DATA) ||
+			    !control.SendUint64(WAS_COMMAND_LENGTH, UINT64_MAX))
+				return false;
+
+			break;
+
+		case Mode::SUBMITTED_LENGTH_TOO_LARGE:
+			/* send the LENGTH later, after the client has
+			   given up waiting for it and has submitted
+			   the response */
+			if (!control.Send(WAS_COMMAND_DATA))
+				return false;
+
+			defer_premature.Schedule(std::chrono::milliseconds(50));
 			break;
 		}
 
@@ -639,6 +678,16 @@ struct WasFactory {
 					 WasConnection::PendingError{});
 	}
 
+	auto *NewPendingLengthTooLarge(struct pool &pool, EventLoop &event_loop) {
+		return new WasConnection(pool, event_loop,
+					 MalformedPrematureWasServer::Mode::PENDING_LENGTH_TOO_LARGE);
+	}
+
+	auto *NewSubmittedLengthTooLarge(struct pool &pool, EventLoop &event_loop) {
+		return new WasConnection(pool, event_loop,
+					 MalformedPrematureWasServer::Mode::SUBMITTED_LENGTH_TOO_LARGE);
+	}
+
 	auto *NewPrematureAtEnd(struct pool &pool, EventLoop &event_loop) {
 		return new WasConnection(pool, event_loop,
 					 WasConnection::PrematureAtEnd{});
@@ -713,6 +762,58 @@ TEST(WasClient, PendingError)
 	EXPECT_EQ(c.status, HttpStatus{});
 	EXPECT_TRUE(c.request_error);
 	EXPECT_TRUE(c.released);
+}
+
+/**
+ * An excessive LENGTH packet while the response is still "pending"
+ * must be reported to the #HttpResponseHandler; the response body has
+ * no handler yet.
+ */
+TEST(WasClient, PendingLengthTooLarge)
+{
+	Instance instance;
+	WasFactory factory{instance.event_loop};
+	Context c{instance};
+
+	c.connection = factory.NewPendingLengthTooLarge(*c.pool, c.event_loop);
+	c.connection->Request(c.pool, c,
+			      HttpMethod::GET, "/foo", {},
+			      nullptr,
+			      false,
+			      c, c.cancel_ptr);
+
+	c.event_loop.Run();
+
+	EXPECT_EQ(c.status, HttpStatus{});
+	EXPECT_TRUE(c.request_error);
+	EXPECT_TRUE(c.released);
+	EXPECT_EQ(c.lease_action, PutAction::DESTROY);
+}
+
+/**
+ * The same LENGTH packet after the response was submitted aborts the
+ * response body.
+ */
+TEST(WasClient, SubmittedLengthTooLarge)
+{
+	Instance instance;
+	WasFactory factory{instance.event_loop};
+	Context c{instance};
+
+	c.connection = factory.NewSubmittedLengthTooLarge(*c.pool, c.event_loop);
+	c.connection->Request(c.pool, c,
+			      HttpMethod::GET, "/foo", {},
+			      nullptr,
+			      false,
+			      c, c.cancel_ptr);
+
+	c.event_loop.Run();
+
+	EXPECT_EQ(c.status, HttpStatus::OK);
+	EXPECT_FALSE(c.request_error);
+	EXPECT_TRUE(c.body_error);
+	EXPECT_TRUE(c.released);
+	EXPECT_EQ(c.lease_action, PutAction::DESTROY);
 }
 
 /**
