@@ -545,13 +545,15 @@ RunContentLengthMismatch(FakeServer::Mode mode,
 
 	FakeServer server{instance.event_loop, std::move(server_fd), mode};
 
-	MyConnectionHandler connection_handler;
-	NgHttp2::ClientConnection connection{
-		std::make_unique<FilteredSocket>(instance.event_loop,
-						 std::move(client_fd),
-						 FdType::FD_SOCKET),
-		connection_handler,
-	};
+	/* libnghttp2 may terminate the whole session, and then the
+	   connection gets closed */
+	OwningConnectionHandler connection_handler;
+	connection_handler.connection =
+		std::make_unique<NgHttp2::ClientConnection>(
+			std::make_unique<FilteredSocket>(instance.event_loop,
+							 std::move(client_fd),
+							 FdType::FD_SOCKET),
+			connection_handler);
 
 	const AllocatorPtr alloc{handler.pool};
 
@@ -559,10 +561,10 @@ RunContentLengthMismatch(FakeServer::Mode mode,
 	request_headers.Add(alloc, "host", "localhost");
 
 	CancellablePointer cancel_ptr;
-	connection.SendRequest(alloc, nullptr,
-			       HttpMethod::GET, "/",
-			       std::move(request_headers), {},
-			       handler, cancel_ptr);
+	connection_handler.connection->SendRequest(alloc, nullptr,
+						   HttpMethod::GET, "/",
+						   std::move(request_headers), {},
+						   handler, cancel_ptr);
 
 	instance.event_loop.Run();
 }
