@@ -91,6 +91,13 @@ public:
 		defer_read.Cancel();
 	}
 
+	/**
+	 * Throws on error.
+	 *
+	 * @return false if this object has been destroyed
+	 */
+	bool SetLengthThrow(uint64_t _length);
+
 	bool SetLength(uint64_t _length) noexcept;
 	void PrematureThrow(uint64_t _length);
 	void Premature(uint64_t _length) noexcept;
@@ -513,28 +520,22 @@ was_input_disable(WasInput &input) noexcept
 }
 
 inline bool
-WasInput::SetLength(uint64_t _length) noexcept
+WasInput::SetLengthThrow(uint64_t _length)
 {
 	if (known_length) {
 		if (_length == length)
 			return true;
 
-		// TODO: don't invoke Istream::DestroyError() if not yet enabled
-		AbortError("wrong input length announced");
-		return false;
+		throw SocketProtocolError{"wrong input length announced"};
 	}
 
-	if (_length < received) {
+	if (_length < received)
 		/* this length must be bogus, because we already received more than that from the socket */
-		AbortError("announced length is too small");
-		return false;
-	}
+		throw SocketProtocolError{"announced length is too small"};
 
-	if (_length > MAX_HTTP_BODY_SIZE) {
+	if (_length > MAX_HTTP_BODY_SIZE)
 		/* no real body is that large */
-		AbortError("announced length is too large");
-		return false;
-	}
+		throw SocketProtocolError{"announced length is too large"};
 
 	length = _length;
 	known_length = true;
@@ -548,10 +549,32 @@ WasInput::SetLength(uint64_t _length) noexcept
 	return true;
 }
 
+inline bool
+WasInput::SetLength(uint64_t _length) noexcept
+{
+	try {
+		return SetLengthThrow(_length);
+	} catch (...) {
+		AbortError(std::current_exception());
+		return false;
+	}
+}
+
 bool
 was_input_set_length(WasInput *input, uint64_t length) noexcept
 {
 	return input->SetLength(length);
+}
+
+bool
+was_input_set_length_throw(WasInput *input, uint64_t length)
+{
+	try {
+		return input->SetLengthThrow(length);
+	} catch (...) {
+		input->DestroyUnused();
+		throw;
+	}
 }
 
 void

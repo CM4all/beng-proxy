@@ -104,6 +104,17 @@ bool
 was_input_set_length(WasInput *input, uint64_t length) noexcept;
 
 /**
+ * Same as above, but throw exception instead of reporting the error to
+ * the #WasInputHandler and the #IstreamHandler.  Use this before the
+ * #Istream was enabled, i.e. while it has no handler.  The #WasInput
+ * is destroyed if this function throws.
+ *
+ * @return false if the #WasInput has been destroyed
+ */
+bool
+was_input_set_length_throw(WasInput *input, uint64_t length);
+
+/**
  * Signals premature end of this stream.  This method attempts to
  * recover and invokes the appropriate WasInputHandler method
  * (WasInputRelease()+WasInputEof() or WasInputError()).
