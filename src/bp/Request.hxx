@@ -712,6 +712,15 @@ private:
 	void HandleAddress(const ResourceAddress &address);
 
 	/**
+	 * Complete #Translate::address with data which wasn't passed
+	 * to the translation server (e.g. the query string) and
+	 * calculate its id.
+	 *
+	 * @return false on error (a response has been dispatched)
+	 */
+	bool CompleteAddress(const TranslateResponse &response) noexcept;
+
+	/**
 	 * Called by HandleTranslatedRequest() with the #TranslateResponse
 	 * copy.
 	 */
