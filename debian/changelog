@@ -1,6 +1,6 @@
 cm4all-beng-proxy (22.6) unstable; urgency=low
 
-  * 
+  * spawn: apply socket domain whitelist to socketpair()
 
  --   
 
