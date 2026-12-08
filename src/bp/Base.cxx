@@ -28,6 +28,16 @@ NormalizePath(std::string_view path) noexcept
 	return path;
 }
 
+void
+Request::Handler::File::CloseBase() noexcept
+{
+	base = FileDescriptor::Undefined();
+	base_path = {};
+	base_relative = {};
+	base_lease = {};
+	beneath_lease = {};
+}
+
 inline void
 Request::OnBaseOpen(FileDescriptor fd, const struct statx &, SharedLease &&lease) noexcept
 {
@@ -103,7 +113,10 @@ void
 Request::OpenBase(const FileAddress &address,
 		  Handler::File::OpenBaseCallback callback) noexcept
 {
-	handler.file.base_path = {};
+	/* forget the base of the previous OpenBase() call; the
+	   callbacks below set up the new one */
+	handler.file.CloseBase();
+
 	handler.file.address = &address;
 
 	if (address.beneath != nullptr)
@@ -126,6 +139,10 @@ Request::OpenBase(const ResourceAddress &address,
 	case ResourceAddress::Type::FASTCGI:
 	case ResourceAddress::Type::WAS:
 	case ResourceAddress::Type::LHTTP:
+		/* there is no base; StripBase() shall not strip
+		   anything from the (absolute) paths */
+		handler.file.CloseBase();
+
 		(this->*callback)(FileDescriptor::Undefined(), {});
 		break;
 

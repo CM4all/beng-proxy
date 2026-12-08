@@ -358,6 +358,12 @@ private:
 			 * StatFileAddress() had never been called.
 			 */
 			void Close() noexcept;
+
+			/**
+			 * Release #base and the fields describing it
+			 * as if OpenBase() had never been called.
+			 */
+			void CloseBase() noexcept;
 		} file;
 	} handler;
 
