@@ -222,6 +222,12 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 		response.Base(base)
 			.Layout("enotdir"sv)
 			.Regex(PL_REGEX);
+	} else if (base == "/tail/"sv) {
+		/* a nested LAYOUT whose items are matched against the
+		   URI tail after BASE */
+		response.Base(base)
+			.Layout("tail"sv).RegexTail()
+			.Regex("^with_index/"sv);
 	} else if (base == "/huge/"sv) {
 		/* a child process option which does not fit into the
 		   fixed-size buffer used by CgiAddress::GetId() */
@@ -289,6 +295,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/header/"sv)
 			.Base("/beneath/"sv)
 			.Base("/wfu/"sv)
+			.Base("/tail/"sv)
 			.Base("/enotdir/"sv);
 		return;
 	} else if (layout == "root"sv) {
@@ -296,6 +303,17 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			HandleRootLayoutBase(request.base, request, response);
 			return;
 		}
+	} else if (layout == "tail"sv) {
+		if (request.regex != nullptr)
+			/* this item protects the "with_index"
+			   directory */
+			response.Status(HttpStatus::FORBIDDEN).Message("restricted"sv);
+		else
+			response.Base("/tail/"sv).EasyBase()
+				.Path(document_root, "/"sv)
+				.DocumentRoot(document_root);
+
+		return;
 	} else if (layout == "enotdir"sv) {
 		HandleEnotdirLayout("/enotdir/"sv, request, response);
 		return;
@@ -398,6 +416,14 @@ TEST_F(BengProxyTest, All)
 	EXPECT_EQ(StringRequest("http://dummy/simple//index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/simple/./index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/index//index.txt"), "200 hello"sv);
+
+	/* a LAYOUT with REGEX_TAIL matches its items against the tail
+	   after BASE; that tail must be canonical, or else the item
+	   which protects "with_index" can be evaded */
+	EXPECT_EQ(StringRequest("http://dummy/tail/index.txt"), "200 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/tail/with_index/index.txt"), "403 restricted"sv);
+	EXPECT_EQ(StringRequest("http://dummy/tail//with_index/index.txt"), "400 Non-canonical URI"sv);
+	EXPECT_EQ(StringRequest("http://dummy/tail/./with_index/index.txt"), "400 Non-canonical URI"sv);
 
 	// static files with static index file
 	EXPECT_EQ(StringRequest("http://dummy/index/index.txt"), "200 hello"sv);
