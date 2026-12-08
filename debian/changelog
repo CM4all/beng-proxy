@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.6) unstable; urgency=low
 
+  * bp: never put a partial response into the encoding cache
   * bp: open file before doing CONTENT_TYPE_LOOKUP and SCRIPT_SUFFIX
   * bp: fix FILE_NOT_FOUND/ENOTDIR/DIRECTORY_INDEX check after BENEATH
   * bp: don't ignore unexpected errors in those checks

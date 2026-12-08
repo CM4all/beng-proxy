@@ -118,6 +118,10 @@ GetEncodingCacheKey(AllocatorPtr alloc,
 		    std::string_view encoding,
 		    const HttpHeaders &response_headers) noexcept
 {
+	/* the key identifies the complete representation; AutoDeflate()
+	   has rejected everything else */
+	assert(!response_headers.ContainsContentRange());
+
 	if (!IsSharedCacheable(response_headers.GetMap()))
 		/* the EncodingCache is shared by all users, but this
 		   response is not */
@@ -235,11 +239,17 @@ Request::ApplyAutoCompress(HttpHeaders &response_headers,
 }
 
 inline UnusedIstreamPtr
-Request::AutoDeflate(HttpHeaders &response_headers,
+Request::AutoDeflate(HttpStatus status, HttpHeaders &response_headers,
 		     UnusedIstreamPtr response_body) noexcept
 {
 	if (/* is there something to compress? */
 	    response_body &&
+	    /* is this the complete representation?  a partial body
+	       must not be compressed, and it must never be stored in
+	       the EncodingCache, which is shared by all clients and
+	       is keyed by the validator of the complete one */
+	    status == HttpStatus::OK &&
+	    !response_headers.ContainsContentRange() &&
 	    /* is auto-compression enabled? */
 	    translate.response &&
 	    translate.HasAutoCompress() &&
@@ -869,7 +879,8 @@ Request::DispatchResponse(HttpStatus status, HttpHeaders &&headers,
 						    *this,
 						    cancel_ptr);
 	} else {
-		response_body = AutoDeflate(headers, std::move(response_body));
+		response_body = AutoDeflate(status, headers,
+					    std::move(response_body));
 		DispatchResponseDirect(status, std::move(headers),
 				       std::move(response_body));
 	}

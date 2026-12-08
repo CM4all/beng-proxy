@@ -185,6 +185,9 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 		response.DiscardQueryString()
 			.CGI(document_root, "/dump.pl"sv)
 			.DocumentRoot(document_root);
+	} else if (base == "/gzip/"sv) {
+		response.Base(base).EasyBase().AutoGzip()
+			.Path(document_root, "/"sv).DocumentRoot(document_root);
 	} else if (base == "/header/"sv) {
 		response.Base(base).EasyBase()
 			.Header("x-test"sv, "yes"sv)
@@ -259,6 +262,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/exists/"sv)
 			.Base("/readfile/"sv)
 			.Base("/dqs/"sv)
+			.Base("/gzip/"sv)
 			.Base("/header/"sv)
 			.Base("/beneath/"sv)
 			.Base("/wfu/"sv)
@@ -331,6 +335,20 @@ class BengProxyTest : public ::testing::Test {
 protected:
 	std::string StringRequest(const char *url) {
 		return ToString(Curl::StringRequest(bp.CreateCurl(url)));
+	}
+
+	/**
+	 * Send "Accept-Encoding: gzip" (CURL decodes the response
+	 * body transparently) and an optional "Range" header.
+	 */
+	std::string GzipRequest(const char *url, const char *range=nullptr) {
+		auto easy = bp.CreateCurl(url);
+		easy.SetOption(CURLOPT_ACCEPT_ENCODING, "gzip");
+
+		if (range != nullptr)
+			easy.SetOption(CURLOPT_RANGE, range);
+
+		return ToString(Curl::StringRequest(std::move(easy)));
 	}
 };
 
@@ -445,6 +463,25 @@ TEST_F(BengProxyTest, All)
 
 	// not mapped
 	EXPECT_EQ(StringRequest("http://dummy/unknown"), "418"sv);
+}
+
+/**
+ * A "Range" request must not put its partial body into the
+ * EncodingCache, where it would be served to everybody else as the
+ * complete resource.
+ */
+TEST_F(BengProxyTest, EncodingCacheRange)
+{
+	std::string body;
+	while (body.size() < 4224)
+		body += "0123456789abcdefghijklmnopqrstuv\n"sv;
+
+	/* the range must be long enough for auto-compression */
+	EXPECT_EQ(GzipRequest("http://dummy/gzip/big.txt", "0-2047"),
+		  "206 " + body.substr(0, 2048));
+
+	body.pop_back();
+	EXPECT_EQ(GzipRequest("http://dummy/gzip/big.txt"), "200 " + body);
 }
 
 /**

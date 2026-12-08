@@ -937,7 +937,8 @@ private:
 
 	void ApplyAutoCompress(HttpHeaders &response_headers,
 			       UnusedIstreamPtr &response_body) noexcept;
-	UnusedIstreamPtr AutoDeflate(HttpHeaders &response_headers,
+	UnusedIstreamPtr AutoDeflate(HttpStatus status,
+				     HttpHeaders &response_headers,
 				     UnusedIstreamPtr response_body) noexcept;
 
 	SharedPoolPtr<WidgetContext> NewWidgetContext() const noexcept;
