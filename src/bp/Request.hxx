@@ -625,6 +625,15 @@ private:
 	bool CheckHandleScriptSuffix(const ResourceAddress &address) noexcept;
 
 	/**
+	 * Forget the SCRIPT_SUFFIX verdict; it was about the file of
+	 * one specific request URI which is about to be replaced.
+	 */
+	void ForgetScriptSuffix() noexcept {
+		translate.request.script_suffix = nullptr;
+		translate.n_script_suffix = 0;
+	}
+
+	/**
 	 * The file was opened successfully; now apply the features
 	 * which depend on its name suffix.
 	 */

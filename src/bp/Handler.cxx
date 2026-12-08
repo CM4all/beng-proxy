@@ -744,6 +744,8 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 		translate.request.layout = {};
 		translate.request.layout_item = nullptr;
 
+		ForgetScriptSuffix();
+
 		assert(response.uri != nullptr);
 		translate.request.uri = response.uri;
 
@@ -764,6 +766,8 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 		}
 
 		translate.request.host = response.like_host;
+
+		ForgetScriptSuffix();
 	}
 
 	/* handle WANT */
@@ -817,6 +821,8 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 
 		/* echo the server's WANT_FULL_URI packet */
 		translate.request.want_full_uri = response.want_full_uri;
+
+		ForgetScriptSuffix();
 
 		/* send the full URI this time */
 		translate.request.uri = uri_without_query_string(alloc, request.uri);

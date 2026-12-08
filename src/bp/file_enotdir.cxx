@@ -69,6 +69,8 @@ Request::SubmitEnotdir(const TranslateResponse &response) noexcept
 	translate.request.uri = alloc.DupZ({uri, slash});
 	translate.enotdir_path_info = slash;
 
+	ForgetScriptSuffix();
+
 	/* since the request URI was modified, we need to restart the
 	   LAYOUT translation */
 	translate.request.layout = {};

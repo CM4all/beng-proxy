@@ -4,6 +4,7 @@
 
 #include "StartBengProxy.hxx"
 #include "TranslationServerThread.hxx"
+#include "translation/Protocol.hxx"
 #include "translation/server/Connection.hxx"
 #include "translation/server/Handler.hxx"
 #include "translation/server/Request.hxx"
@@ -97,6 +98,35 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 				/* let beng-proxy split off the
 				   PATH_INFO */
 				.Enotdir("dummy"sv);
+	} else if (base == "/stale/"sv) {
+		/* like "/script/", but the ENOTDIR check happens
+		   after the SCRIPT_SUFFIX check, not before */
+		const std::string_view uri{request.uri};
+		const std::string_view tail = uri.substr(base.size() - 1);
+
+		if (request.enotdir.data() != nullptr) {
+			/* this is the shortened URI; its file was
+			   never checked by GetScriptSuffix() */
+			if (request.script_suffix != nullptr)
+				response.Status(HttpStatus::I_M_A_TEAPOT).Message("stale"sv);
+			else
+				response.Status(HttpStatus::NOT_FOUND).Message("fresh"sv);
+		} else if (request.script_suffix != nullptr) {
+			response.CGI(document_root, tail)
+				.Action(document_root, "/action.pl"sv)
+				.ScriptName(uri)
+				.DocumentRoot(document_root);
+
+			/* the Response class has no Enotdir() for
+			   executing addresses */
+			response.Packet(TranslationCommand::ENOTDIR_,
+					"dummy"sv);
+		} else
+			/* the script is the first path segment */
+			response.Path(document_root,
+				      tail.substr(0, tail.find('/', 1)))
+				.DocumentRoot(document_root)
+				.ScriptSuffix({"pl"sv});
 	} else if (base == "/fnf/"sv) {
 		if (request.file_not_found.data() != nullptr) {
 			response.Status(HttpStatus::NOT_FOUND).Message("fnf"sv);
@@ -222,6 +252,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/index/"sv)
 			.Base("/ctl/"sv)
 			.Base("/script/"sv)
+			.Base("/stale/"sv)
 			.Base("/fnf/"sv)
 			.Base("/redirect/"sv)
 			.Base("/bounce/"sv)
@@ -371,6 +402,10 @@ TEST_F(BengProxyTest, All)
 	/* the suffix is matched ignoring case, or else this would
 	   deliver the source code */
 	EXPECT_EQ(StringRequest("http://dummy/script/case.PL"), "200 SCRIPT_FILENAME=case.PL REQUEST_URI=/script/case.PL SCRIPT_NAME=/script/case.PL PATH_INFO= QUERY_STRING="sv);
+
+	/* the SCRIPT_SUFFIX verdict must not survive the ENOTDIR
+	   URI shortening */
+	EXPECT_EQ(StringRequest("http://dummy/stale/dump.pl/x"), "404 fresh"sv);
 
 	// FILE_NOT_FOUND
 	EXPECT_EQ(StringRequest("http://dummy/fnf/index.txt"), "200 hello"sv);

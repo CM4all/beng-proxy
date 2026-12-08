@@ -20,6 +20,11 @@ MakeErrdocTranslateRequest(TranslateRequest r,
 {
 	r.error_document = error_document;
 	r.status = status;
+
+	/* this lookup is about the error document, not about the file
+	   which was matched by GetScriptSuffix() */
+	r.script_suffix = nullptr;
+
 	return r;
 }
 
