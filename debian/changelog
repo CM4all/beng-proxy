@@ -4,6 +4,7 @@ cm4all-beng-proxy (22.6) unstable; urgency=low
   * bp: open file before doing CONTENT_TYPE_LOOKUP and SCRIPT_SUFFIX
   * bp: fix FILE_NOT_FOUND/ENOTDIR/DIRECTORY_INDEX check after BENEATH
   * bp: don't ignore unexpected errors in those checks
+  * bp/mod_auth_easy: fail closed if the ".access" file cannot be opened
   * spawn: apply socket domain whitelist to socketpair()
   * translation: CONTENT_TYPE_LOOKUP may reject a file type with STATUS
   * translation: new packet SCRIPT_SUFFIX executes certain file types

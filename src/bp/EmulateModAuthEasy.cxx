@@ -19,6 +19,7 @@
 #include "io/FileDescriptor.hxx"
 #include "io/SizeLimitReader.hxx"
 #include "io/UniqueFileDescriptor.hxx"
+#include "system/Error.hxx"
 #include "util/ByteSizes.hxx"
 #include "util/StringAPI.hxx"
 #include "util/StringCompare.hxx"
@@ -128,12 +129,16 @@ ParseBasicAuth(const char *authorization) noexcept
 	return std::make_pair(std::string{name}, std::string{password});
 }
 
-static char *
-ReadFirstLine(FileDescriptor fd, char *buffer, size_t size) noexcept
+/**
+ * Throws on error; a read error must never be mistaken for a file
+ * without credentials.
+ */
+static const char *
+ReadFirstLine(FileDescriptor fd, char *buffer, size_t size)
 {
 	ssize_t nbytes = fd.ReadAt(0, std::as_writable_bytes(std::span{buffer, size - 1}));
-	if (nbytes <= 0)
-		return nullptr;
+	if (nbytes < 0)
+		throw MakeErrno("Failed to read file");
 
 	char *end = std::find(buffer, buffer + nbytes, '\n');
 	*end = 0;
@@ -157,6 +162,12 @@ VerifyPassword(const char *crypted_password,
 	return StringIsEqual(p, crypted_password);
 }
 
+/**
+ * Throws on error.
+ *
+ * @return an undefined #UniqueFileDescriptor if the file does not
+ * exist
+ */
 static UniqueFileDescriptor
 OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 		const char *path,
@@ -172,7 +183,7 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 		const std::string_view sibling_name_v{sibling_name};
 
 		if (base_relative.size() + parent.size() + sibling_name_v.size() >= sizeof(buffer))
-			return {};
+			throw MakeErrno(ENAMETOOLONG, "Path too long");
 
 		char *i = buffer;
 		if (*path != '/')
@@ -185,8 +196,16 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
 	}
 
 	UniqueFileDescriptor fd;
-	if (!fd.Open({directory, sibling_name}, O_RDONLY|O_NOFOLLOW))
+	if (!fd.Open({directory, sibling_name}, O_RDONLY|O_NOFOLLOW)) {
+		if (const int e = errno; e != ENOENT)
+			/* only ENOENT proves that the file does not
+			   exist; anything else (e.g. ELOOP because it
+			   is a symlink) must not be mistaken for an
+			   unprotected directory */
+			throw MakeErrno(e, "Failed to open file");
+
 		return {};
+	}
 
 	return fd;
 }
@@ -198,6 +217,9 @@ OpenSiblingFile(FileDescriptor directory, std::string_view base_relative,
  */
 static constexpr std::size_t MAX_ACCESS_FILE_SIZE = 64_KiB;
 
+/**
+ * Throws on error.
+ */
 static bool
 CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 		   const StringMap &request_headers, const char *html_path)
@@ -205,6 +227,8 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 	const auto fd = OpenSiblingFile(directory, base_relative,
 					html_path, ".access");
 	if (!fd.IsDefined())
+		/* there is no ".access" file, i.e. this directory is
+		   not protected */
 		return true;
 
 	const char *authorization = request_headers.Get(authorization_header);
@@ -218,23 +242,20 @@ CheckAccessFileFor(FileDescriptor directory, std::string_view base_relative,
 	const std::string_view username = basic_auth.first;
 	const auto given_password = basic_auth.second.c_str();
 
-	try {
-		FdReader fd_reader{fd};
-		SizeLimitReader size_limit_reader{fd_reader, MAX_ACCESS_FILE_SIZE};
-		BufferedReader buffered_reader{size_limit_reader};
+	FdReader fd_reader{fd};
+	SizeLimitReader size_limit_reader{fd_reader, MAX_ACCESS_FILE_SIZE};
+	BufferedReader buffered_reader{size_limit_reader};
 
-		while (true) {
-			const std::string_view line = buffered_reader.ReadLineView();
-			if (line.data() == nullptr)
-				break;
+	while (true) {
+		const std::string_view line = buffered_reader.ReadLineView();
+		if (line.data() == nullptr)
+			break;
 
-			if (const auto crypted_password = CheckUsername(Strip(line), username);
-			    crypted_password.data() != nullptr)
-				/* crypt() needs a null-terminated string */
-				return VerifyPassword(std::string{crypted_password}.c_str(),
-						      given_password);
-		}
-	} catch (...) {
+		if (const auto crypted_password = CheckUsername(Strip(line), username);
+		    crypted_password.data() != nullptr)
+			/* crypt() needs a null-terminated string */
+			return VerifyPassword(std::string{crypted_password}.c_str(),
+					      given_password);
 	}
 
 	return false;
@@ -253,28 +274,37 @@ Request::EmulateModAuthEasy(const FileAddress &address,
 		return true;
 	}
 
-	if (!CheckAccessFileFor(handler.file.base, handler.file.base_relative,
-				request.headers,
-				address.path)) {
-		DispatchUnauthorized(*this);
+	char buffer[4096];
+	const char *s;
+
+	try {
+		if (!CheckAccessFileFor(handler.file.base, handler.file.base_relative,
+					request.headers,
+					address.path)) {
+			DispatchUnauthorized(*this);
+			return true;
+		}
+
+		if (!StringEndsWith(address.path, ".html"))
+			return false;
+
+		s = ReadFirstLine(fd, buffer, sizeof(buffer));
+	} catch (...) {
+		/* without a successful check, the file must not be
+		   delivered */
+		LogDispatchError(HttpStatus::INTERNAL_SERVER_ERROR,
+				 "Internal server error",
+				 std::current_exception());
 		return true;
 	}
 
-	if (!StringEndsWith(address.path, ".html"))
-		return false;
-
-	char buffer[4096];
-	char *line = ReadFirstLine(fd, buffer, sizeof(buffer));
-	if (line == nullptr)
-		return false;
-
-	char *s = StripLeft(line);
-	s = const_cast<char *>(StringAfterPrefix(s, "<!--"));
+	s = StripLeft(s);
+	s = StringAfterPrefix(s, "<!--");
 	if (s == nullptr)
 		return false;
 
 	s = StripLeft(s);
-	s = const_cast<char *>(StringAfterPrefix(s, "~#"));
+	s = StringAfterPrefix(s, "~#");
 	if (s == nullptr)
 		return false;
 
