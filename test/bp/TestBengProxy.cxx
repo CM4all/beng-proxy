@@ -119,6 +119,46 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 				.Path(document_root, "/"sv).DocumentRoot(document_root)
 				.Beneath(document_root)
 				.ScriptSuffix({"pl"sv});
+	} else if (base == "/redirect/"sv) {
+		response.Base(base).Redirect("http://other/target"sv);
+	} else if (base == "/bounce/"sv) {
+		response.Base(base).Bounce("http://auth/login?uri="sv);
+	} else if (base == "/exists/"sv) {
+		if (request.path_exists) {
+			if (request.status != HttpStatus::OK)
+				/* beng-proxy has translated the errno
+				   to a HTTP status */
+				response.Status(request.status).Message("missing"sv);
+			else
+				response.Base(base).EasyBase()
+					.Path(document_root, "/"sv).DocumentRoot(document_root);
+
+			return;
+		}
+
+		response.Base(base).EasyBase()
+			.Path(document_root, "/"sv).DocumentRoot(document_root);
+		response.PathExists();
+	} else if (base == "/readfile/"sv) {
+		if (request.read_file.data() == nullptr) {
+			const std::string_view uri{request.uri};
+			response.ReadFile(document_root, "/"sv,
+					  uri.substr(base.size()));
+		} else if (request.read_file.empty())
+			/* beng-proxy sends an empty packet if the
+			   file does not exist */
+			response.Status(HttpStatus::NOT_FOUND).Message("empty"sv);
+		else
+			response.Status(HttpStatus::I_M_A_TEAPOT)
+				.Message(ToStringView(request.read_file));
+	} else if (base == "/dqs/"sv) {
+		response.DiscardQueryString()
+			.CGI(document_root, "/dump.pl"sv)
+			.DocumentRoot(document_root);
+	} else if (base == "/header/"sv) {
+		response.Base(base).EasyBase()
+			.Header("x-test"sv, "yes"sv)
+			.Path(document_root, "/"sv).DocumentRoot(document_root);
 	} else if (base == "/wfu/"sv) {
 		response.Base(base)
 			.Layout("wfu"sv)
@@ -183,6 +223,12 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/ctl/"sv)
 			.Base("/script/"sv)
 			.Base("/fnf/"sv)
+			.Base("/redirect/"sv)
+			.Base("/bounce/"sv)
+			.Base("/exists/"sv)
+			.Base("/readfile/"sv)
+			.Base("/dqs/"sv)
+			.Base("/header/"sv)
 			.Base("/beneath/"sv)
 			.Base("/wfu/"sv)
 			.Base("/enotdir/"sv);
@@ -228,6 +274,11 @@ ToString(const Curl::StringResponse &response) noexcept
 		s.append(i->second);
 	}
 
+	if (auto i = response.headers.find("x-test"sv); i != response.headers.end()) {
+		s.append(" x-test="sv);
+		s.append(i->second);
+	}
+
 	if (!response.body.empty()) {
 		s.push_back(' ');
 		s.append(StripRight(response.body));
@@ -260,6 +311,9 @@ TEST_F(BengProxyTest, All)
 	EXPECT_EQ(StringRequest("http://dummy/simple/"), "404 Not a regular file"sv);
 	EXPECT_EQ(StringRequest("http://dummy/simple/index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/simple/../meson.build"), "400 Malformed URI"sv);
+
+	/* a trailing slash is not a valid file name */
+	EXPECT_EQ(StringRequest("http://dummy/simple/with_index/"), "404 404 Not Found"sv);
 
 	// can't escape from the LAYOUT constraints
 	EXPECT_EQ(StringRequest("http://dummy/../simple/"), "400 Malformed URI"sv);
@@ -294,6 +348,11 @@ TEST_F(BengProxyTest, All)
 	EXPECT_EQ(StringRequest("http://dummy/ctl/index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/ctl/hidden.inc"), "403 Forbidden file type"sv);
 
+	/* no CONTENT_TYPE_LOOKUP for files which cannot be
+	   delivered */
+	EXPECT_EQ(StringRequest("http://dummy/ctl/missing.txt"), "404 No such file or directory"sv);
+	EXPECT_EQ(StringRequest("http://dummy/ctl/with_index"), "404 Not a regular file"sv);
+
 	// SCRIPT_SUFFIX
 	EXPECT_EQ(StringRequest("http://dummy/script/index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/script/dump.pl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump.pl?q SCRIPT_NAME=/script/dump.pl PATH_INFO= QUERY_STRING=q"sv);
@@ -308,6 +367,10 @@ TEST_F(BengProxyTest, All)
 	/* the suffix is matched on the unescaped path, or else this
 	   would deliver the source code */
 	EXPECT_EQ(StringRequest("http://dummy/script/dump%2Epl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump%2Epl?q SCRIPT_NAME=/script/dump%2Epl PATH_INFO= QUERY_STRING=q"sv);
+
+	/* the suffix is matched ignoring case, or else this would
+	   deliver the source code */
+	EXPECT_EQ(StringRequest("http://dummy/script/case.PL"), "200 SCRIPT_FILENAME=case.PL REQUEST_URI=/script/case.PL SCRIPT_NAME=/script/case.PL PATH_INFO= QUERY_STRING="sv);
 
 	// FILE_NOT_FOUND
 	EXPECT_EQ(StringRequest("http://dummy/fnf/index.txt"), "200 hello"sv);
@@ -324,6 +387,26 @@ TEST_F(BengProxyTest, All)
 	EXPECT_EQ(StringRequest("http://dummy/wfu/dump.pl/foo;bar?q"), "200 REQUEST_URI=/wfu/dump.pl/foo;bar?q SCRIPT_NAME=/wfu/dump.pl PATH_INFO=/foo;bar QUERY_STRING=q"sv);
 	EXPECT_EQ(StringRequest("http://dummy/wfu/dump.pl/x;y/z?q"), "200 REQUEST_URI=/wfu/dump.pl/x;y/z?q SCRIPT_NAME=/wfu/dump.pl PATH_INFO=/x;y/z QUERY_STRING=q"sv);
 	EXPECT_EQ(StringRequest("http://dummy/wfu/dump.pl?q"), "200 REQUEST_URI=/wfu/dump.pl?q SCRIPT_NAME=/wfu/dump.pl PATH_INFO= QUERY_STRING=q"sv);
+
+	// REDIRECT
+	EXPECT_EQ(StringRequest("http://dummy/redirect/foo?q"), "303 location=http://other/target redirection"sv);
+
+	// BOUNCE
+	EXPECT_EQ(StringRequest("http://dummy/bounce/foo?q"), "303 location=http://auth/login?uri=http%3a%2f%2fdummy%2fbounce%2ffoo%3fq redirection"sv);
+
+	// PATH_EXISTS
+	EXPECT_EQ(StringRequest("http://dummy/exists/index.txt"), "200 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/exists/missing.txt"), "404 missing"sv);
+
+	// READ_FILE
+	EXPECT_EQ(StringRequest("http://dummy/readfile/index.txt"), "418 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/readfile/missing.txt"), "404 empty"sv);
+
+	// DISCARD_QUERY_STRING
+	EXPECT_EQ(StringRequest("http://dummy/dqs/foo?q"), "200 REQUEST_URI=/dqs/foo SCRIPT_NAME= PATH_INFO= QUERY_STRING="sv);
+
+	// HEADER
+	EXPECT_EQ(StringRequest("http://dummy/header/index.txt"), "200 x-test=yes hello"sv);
 
 	// not mapped
 	EXPECT_EQ(StringRequest("http://dummy/unknown"), "418"sv);
