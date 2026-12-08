@@ -1123,8 +1123,6 @@ private:
 	void OnOpenStatError(int error) noexcept;
 
 	/* virtual methods from class SuffixRegistryHandler */
-	void OnSuffixRegistrySuccess(const char *content_type,
-				     bool auto_gzipped, bool auto_brotli_path, bool auto_brotli,
-				     const IntrusiveForwardList<Transformation> &transformations) noexcept override;
+	void OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept override;
 	void OnSuffixRegistryError(std::exception_ptr ep) noexcept override;
 };

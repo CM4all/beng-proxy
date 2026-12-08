@@ -10,6 +10,8 @@
 #include "widget/View.hxx"
 #include "AllocatorPtr.hxx"
 
+#include <utility> // for std::move()
+
 struct SuffixRegistryLookup final : TranslateHandler {
 	TranslateRequest request;
 
@@ -39,13 +41,17 @@ SuffixRegistryLookup::OnTranslateResponse(UniquePoolPtr<TranslateResponse> _resp
 	auto &_handler = handler;
 	Destroy();
 
-	_handler.OnSuffixRegistrySuccess(response.content_type,
-					 response.auto_gzipped,
-					 response.auto_brotli_path,
-					 response.auto_brotli,
-					 !response.views.empty()
-					 ? IntrusiveForwardList<Transformation>{ShallowCopy{}, response.views.front().transformations}
-					 : IntrusiveForwardList<Transformation>{});
+	SuffixRegistryResult result{
+		.content_type = response.content_type,
+		.transformations = !response.views.empty()
+		? IntrusiveForwardList<Transformation>{ShallowCopy{}, response.views.front().transformations}
+		: IntrusiveForwardList<Transformation>{},
+		.auto_gzipped = response.auto_gzipped,
+		.auto_brotli_path = response.auto_brotli_path,
+		.auto_brotli = response.auto_brotli,
+	};
+
+	_handler.OnSuffixRegistrySuccess(std::move(result));
 }
 
 void

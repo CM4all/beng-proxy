@@ -352,19 +352,14 @@ Request::CheckHandleProbePathSuffixes(const TranslateResponse &response) noexcep
 }
 
 void
-Request::OnSuffixRegistrySuccess(const char *content_type,
-				 bool auto_gzipped, bool auto_brotli_path, bool auto_brotli,
-				 const IntrusiveForwardList<Transformation> &transformations) noexcept
+Request::OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept
 {
-	translate.content_type = content_type;
-	translate.suffix_transformations = {ShallowCopy{}, transformations};
-	translate.auto_gzipped = auto_gzipped;
+	translate.content_type = result.content_type;
+	translate.suffix_transformations = std::move(result.transformations);
+	translate.auto_gzipped = result.auto_gzipped;
 #ifdef HAVE_BROTLI
-	translate.auto_brotli_path = auto_brotli_path;
-	translate.auto_brotli = auto_brotli;
-#else
-	(void)auto_brotli_path;
-	(void)auto_brotli;
+	translate.auto_brotli_path = result.auto_brotli_path;
+	translate.auto_brotli = result.auto_brotli;
 #endif
 
 	HandleTranslatedRequest2(*translate.response);

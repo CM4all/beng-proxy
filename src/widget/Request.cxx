@@ -226,9 +226,7 @@ private:
 	void OnHttpError(std::exception_ptr ep) noexcept override;
 
 	/* virtual methods from class SuffixRegistryHandler */
-	void OnSuffixRegistrySuccess(const char *content_type,
-				     bool auto_gzipped, bool auto_brotli_path, bool auto_brotli,
-				     const IntrusiveForwardList<Transformation> &transformations) noexcept override;
+	void OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept override;
 	void OnSuffixRegistryError(std::exception_ptr ep) noexcept override;
 };
 
@@ -771,12 +769,10 @@ WidgetRequest::SendRequest() noexcept
 }
 
 void
-WidgetRequest::OnSuffixRegistrySuccess(const char *_content_type,
-				       bool, bool, bool,
-				       // TODO: apply transformations
-				       [[maybe_unused]] const IntrusiveForwardList<Transformation> &_transformations) noexcept
+WidgetRequest::OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept
 {
-	content_type = _content_type;
+	// TODO: apply transformations
+	content_type = result.content_type;
 	SendRequest();
 }
 
