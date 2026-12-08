@@ -37,6 +37,19 @@ std::string_view
 require_base_tail(std::string_view uri, std::string_view base) noexcept;
 
 /**
+ * Does this base tail start with something which the "LoadBase"
+ * implementations and uri_absolute() collapse away?  Such a tail is
+ * not the string the response will be applied to.
+ */
+constexpr bool
+IsNonCanonicalTail(std::string_view tail) noexcept
+{
+	return tail.starts_with('/') ||
+		tail == "." || tail.starts_with("./") ||
+		tail == ".." || tail.starts_with("../");
+}
+
+/**
  * Determine the length of the base prefix in the given string.
  *
  * @return (std::size_t)-1 on mismatch

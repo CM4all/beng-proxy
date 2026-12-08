@@ -522,20 +522,6 @@ tcache_response_evaluate(const TranslateResponse &response) noexcept
 }
 
 /**
- * Does this REGEX_TAIL input start with something which the
- * "LoadBase" implementations and uri_absolute() collapse away?  The
- * regex would then be matched against a different string than the one
- * the response is applied to.
- */
-static constexpr bool
-IsNonCanonicalTail(std::string_view tail) noexcept
-{
-	return tail.starts_with('/') ||
-		tail == "."sv || tail.starts_with("./"sv) ||
-		tail == ".."sv || tail.starts_with("../"sv);
-}
-
-/**
  * Returns the string that shall be used for (inverse) regex matching.
  */
 static std::string_view
