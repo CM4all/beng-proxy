@@ -8,6 +8,7 @@
 #include "translation/server/Handler.hxx"
 #include "translation/server/Request.hxx"
 #include "translation/server/Response.hxx"
+#include "uri/Unescape.hxx"
 #include "lib/curl/Easy.hxx"
 #include "lib/curl/StringGlue.hxx"
 #include "net/UniqueSocketDescriptor.hxx"
@@ -73,6 +74,29 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 		response.Base(base).EasyBase()
 			.Path(document_root, "/"sv).DocumentRoot(document_root)
 			.ContentTypeLookup("ctl"sv);
+	} else if (base == "/script/"sv) {
+		if (request.script_suffix != nullptr) {
+			/* execute the file with this program, the way
+			   php-cgi executes "*.php" files */
+			const std::string_view uri{request.uri};
+			char path_buffer[1024];
+			char *const path_end =
+				UriUnescape(path_buffer,
+					    uri.substr(base.size() - 1));
+			assert(path_end != nullptr);
+
+			response.CGI(document_root,
+				     std::string_view{path_buffer, path_end})
+				.Action(document_root, "/action.pl"sv)
+				.ScriptName(uri)
+				.DocumentRoot(document_root);
+		} else
+			response.Base(base).EasyBase()
+				.Path(document_root, "/"sv).DocumentRoot(document_root)
+				.ScriptSuffix({"pl"sv})
+				/* let beng-proxy split off the
+				   PATH_INFO */
+				.Enotdir("dummy"sv);
 	} else if (base == "/wfu/"sv) {
 		response.Base(base)
 			.Layout("wfu"sv)
@@ -135,6 +159,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/simple/"sv)
 			.Base("/index/"sv)
 			.Base("/ctl/"sv)
+			.Base("/script/"sv)
 			.Base("/wfu/"sv)
 			.Base("/enotdir/"sv);
 		return;
@@ -244,6 +269,15 @@ TEST_F(BengProxyTest, All)
 	// CONTENT_TYPE_LOOKUP
 	EXPECT_EQ(StringRequest("http://dummy/ctl/index.txt"), "200 hello"sv);
 	EXPECT_EQ(StringRequest("http://dummy/ctl/hidden.inc"), "403 Forbidden file type"sv);
+
+	// SCRIPT_SUFFIX
+	EXPECT_EQ(StringRequest("http://dummy/script/index.txt"), "200 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/script/dump.pl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump.pl?q SCRIPT_NAME=/script/dump.pl PATH_INFO= QUERY_STRING=q"sv);
+	EXPECT_EQ(StringRequest("http://dummy/script/dump.pl/x/y/z?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump.pl/x/y/z?q SCRIPT_NAME=/script/dump.pl PATH_INFO=/x/y/z QUERY_STRING=q"sv);
+
+	/* the suffix is matched on the unescaped path, or else this
+	   would deliver the source code */
+	EXPECT_EQ(StringRequest("http://dummy/script/dump%2Epl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump%2Epl?q SCRIPT_NAME=/script/dump%2Epl PATH_INFO= QUERY_STRING=q"sv);
 
 	// WANT_FULL_URI
 	EXPECT_EQ(StringRequest("http://dummy/wfu/index.txt"), "200 hello"sv);

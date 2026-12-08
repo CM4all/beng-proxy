@@ -108,6 +108,7 @@ MarshalTranslateRequest(uint8_t PROTOCOL_VERSION,
 	m.WriteOptional(TranslationCommand::CONTENT_TYPE_LOOKUP,
 			request.content_type_lookup);
 	m.WriteOptional(TranslationCommand::SUFFIX, request.suffix);
+	m.WriteOptional(TranslationCommand::SCRIPT_SUFFIX, request.script_suffix);
 	m.WriteOptional(TranslationCommand::ENOTDIR_, request.enotdir);
 	m.WriteOptional(TranslationCommand::DIRECTORY_INDEX,
 			request.directory_index);

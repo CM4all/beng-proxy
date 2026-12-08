@@ -385,6 +385,27 @@ Request::OnSuffixRegistryError(std::exception_ptr ep) noexcept
 }
 
 bool
+Request::CheckHandleScriptSuffix(const ResourceAddress &address) noexcept
+{
+	const char *suffix = GetScriptSuffix(address);
+	if (suffix == nullptr)
+		return false;
+
+	if (++translate.n_script_suffix > 2) {
+		LogDispatchError(HttpStatus::BAD_GATEWAY,
+				 "Too many consecutive SCRIPT_SUFFIX packets",
+				 1);
+		return true;
+	}
+
+	/* let the translation server decide how this file is
+	   executed */
+	translate.request.script_suffix = suffix;
+	SubmitTranslateRequest();
+	return true;
+}
+
+bool
 Request::DoContentTypeLookup(const ResourceAddress &address) noexcept
 {
 	return suffix_registry_lookup(pool,
@@ -475,6 +496,9 @@ Request::HandleTranslatedRequest(UniquePoolPtr<TranslateResponse> _response) noe
 	}
 
 	ApplyFileEnotdir();
+
+	if (CheckHandleScriptSuffix(response.address))
+		return;
 
 	if (!DoContentTypeLookup(response.address)) {
 		translate.suffix_transformations.clear();

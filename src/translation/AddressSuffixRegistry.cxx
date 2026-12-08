@@ -7,6 +7,8 @@
 #include "ResourceAddress.hxx"
 #include "file/Address.hxx"
 #include "util/CharUtil.hxx"
+#include "util/IterableSplitString.hxx"
+#include "util/StringCompare.hxx"
 #include "AllocatorPtr.hxx"
 
 #include <span>
@@ -30,6 +32,29 @@ get_suffix(const char *path) noexcept
 		return nullptr;
 
 	return dot + 1;
+}
+
+const char *
+GetScriptSuffix(const ResourceAddress &address) noexcept
+{
+	if (address.type != ResourceAddress::Type::LOCAL)
+		return nullptr;
+
+	const auto &file = address.GetFile();
+	if (file.script_suffixes.data() == nullptr)
+		return nullptr;
+
+	const char *suffix = get_suffix(file.path);
+	if (suffix == nullptr)
+		return nullptr;
+
+	for (const std::string_view i : IterableSplitString(file.script_suffixes, '\0'))
+		/* ignoring case, or else "foo.PHP" would be
+		   delivered as source code */
+		if (StringIsEqualIgnoreCase(i, suffix))
+			return suffix;
+
+	return nullptr;
 }
 
 struct AddressSuffixInfo {

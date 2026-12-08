@@ -36,6 +36,12 @@ struct FileAddress {
 
 	std::span<const std::byte> content_type_lookup{};
 
+	/**
+	 * A null-separated list of file name suffixes (without the
+	 * dot) which shall be executed instead of being delivered.
+	 */
+	std::string_view script_suffixes{};
+
 	bool auto_gzipped = false;
 
 	bool auto_brotli_path = false;

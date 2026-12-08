@@ -12,6 +12,16 @@ class StopwatchPtr;
 class CancellablePointer;
 
 /**
+ * Does this address refer to a file whose name suffix is listed in
+ * #FileAddress::script_suffixes?
+ *
+ * @return the suffix (without the dot) or nullptr
+ */
+[[gnu::pure]]
+const char *
+GetScriptSuffix(const ResourceAddress &address) noexcept;
+
+/**
  * Interface for Content-Types managed by the translation server.
  */
 bool

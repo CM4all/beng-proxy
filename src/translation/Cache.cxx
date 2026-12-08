@@ -278,10 +278,16 @@ tcache_uri_key(AllocatorPtr alloc, const char *uri, const char *host,
 	       std::span<const std::byte> directory_index,
 	       std::span<const std::byte> file_not_found,
 	       std::span<const std::byte> read_file,
+	       const char *script_suffix,
 	       bool path_exists,
 	       bool want) noexcept
 {
 	PoolStringBuilder<256> b;
+
+	if (script_suffix != nullptr) {
+		b.push_back(script_suffix);
+		b.push_back("=SS]");
+	}
 
 	char rf_buffer[MAX_READ_FILE * 3];
 	if (read_file.data() != nullptr) {
@@ -467,6 +473,7 @@ tcache_request_key(AllocatorPtr alloc, const TranslateRequest &request) noexcept
 				      request.directory_index,
 				      request.file_not_found,
 				      request.read_file,
+				      request.script_suffix,
 				      request.path_exists,
 				      !request.want.empty());
 
@@ -638,6 +645,7 @@ tcache_store_response(AllocatorPtr alloc, TranslateResponse &dest,
 				 request.directory_index,
 				 request.file_not_found,
 				 request.read_file,
+				 request.script_suffix,
 				 request.path_exists,
 				 !request.want.empty())
 		/* no BASE, cache key unmodified */

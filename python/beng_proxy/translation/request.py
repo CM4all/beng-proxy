@@ -74,6 +74,7 @@ class Request:
         self.enotdir: bytes|None = None
         self.content_type_lookup: bytes|None = None
         self.suffix: str|None = None
+        self.script_suffix: str|None = None
         self.error_document = False
         self.error_document_payload: bytes|None = None
         self.probe_path_suffixes: bytes|None = None
@@ -184,6 +185,8 @@ class Request:
             self.content_type_lookup = packet.payload
         elif packet.command == TRANSLATE_SUFFIX:
             self.suffix = packet.payload.decode('ascii')
+        elif packet.command == TRANSLATE_SCRIPT_SUFFIX:
+            self.script_suffix = packet.payload.decode('ascii')
         elif packet.command == TRANSLATE_ERROR_DOCUMENT:
             self.error_document = True
             self.error_document_payload = packet.payload

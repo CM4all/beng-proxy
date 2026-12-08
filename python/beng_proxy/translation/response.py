@@ -213,6 +213,14 @@ class Response:
         assert content_type.find('/') > 0
         return self.packet(TRANSLATE_CONTENT_TYPE, content_type)
 
+    def script_suffix(self, *suffixes: str) -> 'Response':
+        """For a PATH response: files with one of these name suffixes
+        (without the dot) shall be executed; the translation is
+        repeated with the actual suffix in a SCRIPT_SUFFIX request
+        packet."""
+        assert len(suffixes) > 0
+        return self.packet(TRANSLATE_SCRIPT_SUFFIX, '\0'.join(suffixes))
+
     def header_forward(self, command: int, *args: Tuple[int, int]) -> 'Response':
         payload = b''
         for x in args:

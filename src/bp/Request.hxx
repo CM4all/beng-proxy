@@ -218,6 +218,12 @@ private:
 
 		uint_least8_t n_probe_path_suffixes = 0;
 
+		/**
+		 * Number of #TranslationCommand::SCRIPT_SUFFIX packets
+		 * followed so far.  Used for loop detection.
+		 */
+		uint_least8_t n_script_suffix = 0;
+
 		uint_least8_t n_chain = 0;
 
 		/**
@@ -602,6 +608,15 @@ private:
 	void RedirectWithTrailingSlash() noexcept;
 
 	bool DoContentTypeLookup(const ResourceAddress &address) noexcept;
+
+	/**
+	 * Shall this file be executed?  If yes, repeat the
+	 * translation with #TranslationCommand::SCRIPT_SUFFIX.
+	 *
+	 * @return true if the translation was repeated (or an error
+	 * was dispatched)
+	 */
+	bool CheckHandleScriptSuffix(const ResourceAddress &address) noexcept;
 
 public:
 	void OnAuthTranslateResponse(UniquePoolPtr<TranslateResponse> &&response) noexcept;

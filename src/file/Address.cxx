@@ -21,6 +21,7 @@ FileAddress::FileAddress(AllocatorPtr alloc, const FileAddress &src,
 	 base(alloc.CheckDup(src.base)),
 	 content_type(alloc.CheckDup(src.content_type)),
 	 content_type_lookup(alloc.Dup(src.content_type_lookup)),
+	 script_suffixes(alloc.Dup(src.script_suffixes)),
 	 auto_gzipped(src.auto_gzipped),
 	 auto_brotli_path(src.auto_brotli_path),
 	 expand_path(src.expand_path)

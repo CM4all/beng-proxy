@@ -16,6 +16,7 @@ test(
       net_dep,
       system_dep,
       system_linux_dep,
+      uri_dep,
       util_dep,
       translation_server_dep,
       curl_dep,

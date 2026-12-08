@@ -127,6 +127,11 @@ Request
   ``CONTENT_TYPE_LOOKUP``. See :ref:`ctlookup` for a detailed
   description.
 
+- ``SCRIPT_SUFFIX``: The file name suffix (without the dot) of a file
+  which shall be executed; it was listed in the ``SCRIPT_SUFFIX``
+  packet of the previous response. See :ref:`scriptsuffix` for a
+  detailed description.
+
 - ``ERROR_DOCUMENT``: a resource has failed, and the translation
   server is asked to provide the location of the error document. This
   is followed by the packets ``URI`` and ``STATUS``. See :ref:`errdoc`
@@ -547,6 +552,10 @@ Response
 - ``CONTENT_TYPE_LOOKUP``: Indicates that the translation server is
   willing to look up ``Content-Type`` by file name suffix. See
   :ref:`ctlookup` for a detailed description.
+
+- ``SCRIPT_SUFFIX``: A null-separated list of file name suffixes
+  (without the dot) whose files shall be executed instead of being
+  delivered. See :ref:`scriptsuffix` for a detailed description.
 
 - ``ERROR_DOCUMENT``: Indicates that the translation server is willing
   to provide a custom error document. See :ref:`errdoc` for a detailed
@@ -1591,6 +1600,36 @@ response.
 To refuse serving files of this type, the translation server sends a
 ``STATUS`` packet (and optionally ``MESSAGE``); :program:`beng-proxy`
 then generates an error response instead of serving the file.
+
+.. _scriptsuffix:
+
+Executing scripts
+-----------------
+
+A translation response containing ``PATH`` may specify a
+``SCRIPT_SUFFIX`` packet, a null-separated list of file name suffixes
+(without the dot) whose files shall be executed instead of being
+delivered. If the file name has one of these suffixes (ignoring case),
+:program:`beng-proxy` repeats the translation request with a
+``SCRIPT_SUFFIX`` packet containing the actual suffix, and the
+translation server returns a resource address which executes the file,
+e.g. a ``FASTCGI`` address with ``ACTION`` “/usr/bin/php-cgi”.
+
+Example conversation:
+
+- client sends ``BEGIN``, ``URI`` “/foo.php”, ``END``
+
+- server sends ``BEGIN``, ``PATH`` “/var/www/foo.php”,
+  ``SCRIPT_SUFFIX`` “php”, ``END``
+
+- client sends ``BEGIN``, ``URI`` “/foo.php”, ``SCRIPT_SUFFIX``
+  “php”, ``END``
+
+- server sends ``BEGIN``, ``FASTCGI`` “/var/www/foo.php”, ``ACTION``
+  “/usr/bin/php-cgi”, ``END``
+
+This way, the translation server decides how files of a type are
+executed, without having to inspect every file name itself.
 
 .. _errdoc:
 
