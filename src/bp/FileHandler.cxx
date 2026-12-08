@@ -111,7 +111,7 @@ Request::CheckFileAddress(const FileAddress &address) noexcept
 	return CheckFilePath(address.path, address.base != nullptr);
 }
 
-inline void
+void
 Request::Handler::File::Close() noexcept
 {
 	open_address = nullptr;

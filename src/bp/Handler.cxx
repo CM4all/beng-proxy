@@ -88,6 +88,12 @@ Request::HandleAddress(const ResourceAddress &address)
 		break;
 
 	default:
+		/* no file will be delivered; release the file
+		   descriptor which may have been opened by
+		   StatFileAddress(), because the request may run for
+		   a long time (e.g. a child process) */
+		handler.file.Close();
+
 		HandleProxyAddress();
 	}
 }

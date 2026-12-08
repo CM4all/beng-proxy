@@ -52,6 +52,8 @@ Request::ForwardURI() const noexcept
 void
 Request::HandleProxyAddress() noexcept
 {
+	assert(!handler.file.fd_lease);
+
 	const TranslateResponse &tr = *translate.response;
 	const ResourceAddress &address = translate.address;
 
