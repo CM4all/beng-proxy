@@ -771,6 +771,17 @@ WidgetRequest::SendRequest() noexcept
 void
 WidgetRequest::OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept
 {
+	if (result.status != HttpStatus{}) {
+		/* the translation server refuses to serve this file
+		   type */
+		widget.Cancel();
+		DispatchError(WidgetErrorCode::FORBIDDEN,
+			      result.message != nullptr
+			      ? result.message
+			      : "Forbidden");
+		return;
+	}
+
 	// TODO: apply transformations
 	content_type = result.content_type;
 	SendRequest();

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "http/Status.hxx"
 #include "util/IntrusiveForwardList.hxx"
 
 #include <cstddef>
@@ -23,10 +24,21 @@ struct SuffixRegistryResult {
 	const char *content_type;
 
 	/**
+	 * The optional error message body for #status.
+	 */
+	const char *message;
+
+	/**
 	 * An optional #Transformation chain for all files of this
 	 * type.
 	 */
 	IntrusiveForwardList<Transformation> transformations;
+
+	/**
+	 * If this is not zero, then files of this type shall not be
+	 * served; generate an error response instead.
+	 */
+	HttpStatus status;
 
 	bool auto_gzipped, auto_brotli_path, auto_brotli;
 };

@@ -42,9 +42,11 @@ SuffixRegistryLookup::OnTranslateResponse(UniquePoolPtr<TranslateResponse> _resp
 
 	SuffixRegistryResult result{
 		.content_type = response.content_type,
+		.message = response.message,
 		.transformations = !response.views.empty()
 		? IntrusiveForwardList<Transformation>{ShallowCopy{}, response.views.front().transformations}
 		: IntrusiveForwardList<Transformation>{},
+		.status = response.status,
 		.auto_gzipped = response.auto_gzipped,
 		.auto_brotli_path = response.auto_brotli_path,
 		.auto_brotli = response.auto_brotli,

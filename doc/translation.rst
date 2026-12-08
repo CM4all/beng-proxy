@@ -1588,6 +1588,10 @@ Additionally, the translation server may specify transformations
 applied before other transformations from the original translation
 response.
 
+To refuse serving files of this type, the translation server sends a
+``STATUS`` packet (and optionally ``MESSAGE``); :program:`beng-proxy`
+then generates an error response instead of serving the file.
+
 .. _errdoc:
 
 Error documents

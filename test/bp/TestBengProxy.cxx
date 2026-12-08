@@ -12,6 +12,7 @@
 #include "lib/curl/StringGlue.hxx"
 #include "net/UniqueSocketDescriptor.hxx"
 #include "util/SpanCast.hxx"
+#include "util/StringAPI.hxx"
 #include "util/StringStrip.hxx"
 
 #include <fmt/format.h>
@@ -68,6 +69,10 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 		}
 
 		response.Base(base).EasyBase().Path(document_root, "/"sv).DocumentRoot(document_root).DirectoryIndex("dummy"sv).DirectoryIndexSlash();
+	} else if (base == "/ctl/"sv) {
+		response.Base(base).EasyBase()
+			.Path(document_root, "/"sv).DocumentRoot(document_root)
+			.ContentTypeLookup("ctl"sv);
 	} else if (base == "/wfu/"sv) {
 		response.Base(base)
 			.Layout("wfu"sv)
@@ -108,6 +113,16 @@ inline void
 TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request &request,
 					     Translation::Server::Response &response) const noexcept
 {
+	if (request.content_type_lookup.data() != nullptr) {
+		if (StringIsEqual(request.suffix, "inc"))
+			/* refuse to serve "*.inc" files */
+			response.Status(HttpStatus::FORBIDDEN).Message("Forbidden file type"sv);
+		else
+			response.ContentType("application/x-ctl"sv);
+
+		return;
+	}
+
 	if (request.host == nullptr || request.uri == nullptr) {
 		response.Status(HttpStatus::BAD_REQUEST);
 		return;
@@ -119,6 +134,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/huge/"sv)
 			.Base("/simple/"sv)
 			.Base("/index/"sv)
+			.Base("/ctl/"sv)
 			.Base("/wfu/"sv)
 			.Base("/enotdir/"sv);
 		return;
@@ -224,6 +240,10 @@ TEST_F(BengProxyTest, All)
 	// not allowed without UNSAFE_BASE
 	EXPECT_EQ(StringRequest("http://dummy/enotdir/dump.pl/./foo?q"), "400 Malformed URI"sv);
 	EXPECT_EQ(StringRequest("http://dummy/enotdir/dump.pl/../foo?q"), "400 Malformed URI"sv);
+
+	// CONTENT_TYPE_LOOKUP
+	EXPECT_EQ(StringRequest("http://dummy/ctl/index.txt"), "200 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/ctl/hidden.inc"), "403 Forbidden file type"sv);
 
 	// WANT_FULL_URI
 	EXPECT_EQ(StringRequest("http://dummy/wfu/index.txt"), "200 hello"sv);

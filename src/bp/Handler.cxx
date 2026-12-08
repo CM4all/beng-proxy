@@ -354,6 +354,17 @@ Request::CheckHandleProbePathSuffixes(const TranslateResponse &response) noexcep
 void
 Request::OnSuffixRegistrySuccess(SuffixRegistryResult &&result) noexcept
 {
+	if (result.status != HttpStatus{}) {
+		/* the translation server refuses to serve this file
+		   type */
+		if (result.message != nullptr)
+			DispatchError(result.status, result.message);
+		else
+			DispatchError(result.status);
+
+		return;
+	}
+
 	translate.content_type = result.content_type;
 	translate.suffix_transformations = std::move(result.transformations);
 	translate.auto_gzipped = result.auto_gzipped;
