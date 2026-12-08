@@ -618,6 +618,13 @@ private:
 	 */
 	bool CheckHandleScriptSuffix(const ResourceAddress &address) noexcept;
 
+	/**
+	 * The file was opened successfully; now apply the features
+	 * which depend on its name suffix.
+	 */
+	void OnSuffixStat(const struct statx &st) noexcept;
+	void OnSuffixStatError(int error) noexcept;
+
 public:
 	void OnAuthTranslateResponse(UniquePoolPtr<TranslateResponse> &&response) noexcept;
 	void OnAuthTranslateError(std::exception_ptr ep) noexcept;

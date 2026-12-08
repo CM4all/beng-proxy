@@ -275,6 +275,12 @@ TEST_F(BengProxyTest, All)
 	EXPECT_EQ(StringRequest("http://dummy/script/dump.pl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump.pl?q SCRIPT_NAME=/script/dump.pl PATH_INFO= QUERY_STRING=q"sv);
 	EXPECT_EQ(StringRequest("http://dummy/script/dump.pl/x/y/z?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump.pl/x/y/z?q SCRIPT_NAME=/script/dump.pl PATH_INFO=/x/y/z QUERY_STRING=q"sv);
 
+	/* a non-existent script is not executed */
+	EXPECT_EQ(StringRequest("http://dummy/script/missing.pl"), "404 No such file or directory"sv);
+
+	/* a directory is not executed */
+	EXPECT_EQ(StringRequest("http://dummy/script/dir.pl"), "404 Not a regular file"sv);
+
 	/* the suffix is matched on the unescaped path, or else this
 	   would deliver the source code */
 	EXPECT_EQ(StringRequest("http://dummy/script/dump%2Epl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump%2Epl?q SCRIPT_NAME=/script/dump%2Epl PATH_INFO= QUERY_STRING=q"sv);

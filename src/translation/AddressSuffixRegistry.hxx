@@ -12,6 +12,14 @@ class StopwatchPtr;
 class CancellablePointer;
 
 /**
+ * Does this address have a feature which depends on the file name
+ * suffix?  Those require the file to be opened first.
+ */
+[[gnu::pure]]
+bool
+HasSuffixLookup(const ResourceAddress &address) noexcept;
+
+/**
  * Does this address refer to a file whose name suffix is listed in
  * #FileAddress::script_suffixes?
  *

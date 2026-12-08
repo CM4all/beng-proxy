@@ -497,13 +497,45 @@ Request::HandleTranslatedRequest(UniquePoolPtr<TranslateResponse> _response) noe
 
 	ApplyFileEnotdir();
 
-	if (CheckHandleScriptSuffix(response.address))
+	if (HasSuffixLookup(response.address)) {
+		/* open the file first; a script shall be executed
+		   only if it really exists */
+		StatFileAddress(response.address.GetFile(),
+				&Request::OnSuffixStat,
+				&Request::OnSuffixStatError);
 		return;
-
-	if (!DoContentTypeLookup(response.address)) {
-		translate.suffix_transformations.clear();
-		HandleTranslatedRequest2(response);
 	}
+
+	translate.suffix_transformations.clear();
+	HandleTranslatedRequest2(response);
+}
+
+void
+Request::OnSuffixStat(const struct statx &st) noexcept
+{
+	const auto &response = *translate.response;
+
+	/* only regular files can be executed or looked up; anything
+	   else is rejected by HandleFileAddress() */
+	if (S_ISREG(st.stx_mode)) {
+		if (CheckHandleScriptSuffix(response.address))
+			return;
+
+		if (DoContentTypeLookup(response.address))
+			return;
+	}
+
+	translate.suffix_transformations.clear();
+	HandleTranslatedRequest2(response);
+}
+
+void
+Request::OnSuffixStatError([[maybe_unused]] int error) noexcept
+{
+	/* the file does not exist; let HandleFileAddress() report
+	   this error */
+	translate.suffix_transformations.clear();
+	HandleTranslatedRequest2(*translate.response);
 }
 
 [[gnu::pure]]

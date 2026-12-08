@@ -34,6 +34,17 @@ get_suffix(const char *path) noexcept
 	return dot + 1;
 }
 
+bool
+HasSuffixLookup(const ResourceAddress &address) noexcept
+{
+	if (address.type != ResourceAddress::Type::LOCAL)
+		return false;
+
+	const auto &file = address.GetFile();
+	return file.content_type_lookup.data() != nullptr ||
+		file.script_suffixes.data() != nullptr;
+}
+
 const char *
 GetScriptSuffix(const ResourceAddress &address) noexcept
 {
