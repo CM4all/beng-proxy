@@ -39,7 +39,6 @@ SuffixRegistryLookup::OnTranslateResponse(UniquePoolPtr<TranslateResponse> _resp
 {
 	const auto &response = *_response;
 	auto &_handler = handler;
-	Destroy();
 
 	SuffixRegistryResult result{
 		.content_type = response.content_type,
@@ -50,6 +49,11 @@ SuffixRegistryLookup::OnTranslateResponse(UniquePoolPtr<TranslateResponse> _resp
 		.auto_brotli_path = response.auto_brotli_path,
 		.auto_brotli = response.auto_brotli,
 	};
+
+	/* free the response before the handler runs, because it may
+	   destroy the pool */
+	_response.reset();
+	Destroy();
 
 	_handler.OnSuffixRegistrySuccess(std::move(result));
 }
