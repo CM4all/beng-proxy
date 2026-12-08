@@ -80,6 +80,10 @@ Request::OnErrdocCompletion(std::exception_ptr &&e) noexcept
 {
 	assert(co_response);
 
+	/* the coroutine has released itself; Request::Cancel()
+	   relies on this */
+	assert(!co_handler);
+
 	if (e)
 		logger(2, "error on error document: ", std::move(e));
 

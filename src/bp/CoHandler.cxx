@@ -37,6 +37,10 @@ Request::OnCoCompletion(std::exception_ptr &&error) noexcept
 {
 	assert(error || co_response);
 
+	/* the coroutine has released itself; Request::Cancel()
+	   relies on this */
+	assert(!co_handler);
+
 	if (error)
 		LogDispatchError(std::move(error));
 	else

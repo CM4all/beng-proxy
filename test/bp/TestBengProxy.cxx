@@ -185,6 +185,28 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 		response.DiscardQueryString()
 			.CGI(document_root, "/dump.pl"sv)
 			.DocumentRoot(document_root);
+	} else if (base == "/errdoc/"sv) {
+		if (request.error_document.data() != nullptr) {
+			if (StringIsEqual(request.uri, "/errdoc/none"))
+				/* there is no error document for this
+				   resource */
+				response.Status(HttpStatus::NOT_FOUND).Message("no errdoc"sv);
+			else if (StringIsEqual(request.uri, "/errdoc/throw"))
+				/* FILE_NOT_FOUND without resource
+				   address makes the parser throw, so
+				   the coroutine ends with an
+				   exception */
+				response.FileNotFound("dummy"sv);
+			else
+				response.Path(document_root, "/index.txt"sv)
+					.DocumentRoot(document_root);
+
+			return;
+		}
+
+		response.Base(base).EasyBase()
+			.Path(document_root, "/"sv).DocumentRoot(document_root);
+		response.Packet(TranslationCommand::ERROR_DOCUMENT, "dummy"sv);
 	} else if (base == "/gzip/"sv) {
 		response.Base(base).EasyBase().AutoGzip()
 			.Path(document_root, "/"sv).DocumentRoot(document_root);
@@ -262,6 +284,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/exists/"sv)
 			.Base("/readfile/"sv)
 			.Base("/dqs/"sv)
+			.Base("/errdoc/"sv)
 			.Base("/gzip/"sv)
 			.Base("/header/"sv)
 			.Base("/beneath/"sv)
@@ -460,6 +483,11 @@ TEST_F(BengProxyTest, All)
 
 	// HEADER
 	EXPECT_EQ(StringRequest("http://dummy/header/index.txt"), "200 x-test=yes hello"sv);
+
+	// ERROR_DOCUMENT
+	EXPECT_EQ(StringRequest("http://dummy/errdoc/missing.txt"), "404 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/errdoc/none"), "404 No such file or directory"sv);
+	EXPECT_EQ(StringRequest("http://dummy/errdoc/throw"), "404 No such file or directory"sv);
 
 	// not mapped
 	EXPECT_EQ(StringRequest("http://dummy/unknown"), "418"sv);
