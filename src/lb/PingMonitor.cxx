@@ -7,6 +7,7 @@
 #include "MonitorClass.hxx"
 #include "event/net/PingClient.hxx"
 #include "event/CoarseTimerEvent.hxx"
+#include "net/IPv4Address.hxx"
 #include "net/SocketAddress.hxx"
 #include "util/Cancellable.hxx"
 
@@ -24,7 +25,7 @@ public:
 		 timeout_event(event_loop, BIND_THIS_METHOD(OnTimeout)),
 		 handler(_handler) {}
 
-	void Start(SocketAddress address, CancellablePointer &cancel_ptr) noexcept {
+	void Start(const IPv4Address &address, CancellablePointer &cancel_ptr) noexcept {
 		cancel_ptr = *this;
 		timeout_event.Schedule(std::chrono::seconds{10});
 		ping.Start(address);
@@ -60,8 +61,15 @@ ping_monitor_run(EventLoop &event_loop,
 		 LbMonitorHandler &handler,
 		 CancellablePointer &cancel_ptr) noexcept
 {
+	assert(!address.IsNull());
+
+	if (address.GetFamily() != AF_INET) {
+		handler.Error(std::make_exception_ptr(std::invalid_argument{"Unsupported address family"}));
+		return;
+	}
+
 	auto *ping = new LbPingMonitor(event_loop, handler);
-	ping->Start(address, cancel_ptr);
+	ping->Start(IPv4Address::Cast(address), cancel_ptr);
 }
 
 const LbMonitorClass ping_monitor_class = {
