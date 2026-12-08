@@ -348,7 +348,7 @@ HttpServerConnection::HandleLine(std::string_view line, bool has_more) noexcept
 	if (request.read_state == Request::START) [[unlikely]] {
 		assert(request.request == nullptr);
 
-		return ParseRequestLine(line);
+		return ParseRequestLine(StripRight(line));
 	} else if (!line.empty()) [[likely]] {
 		assert(request.read_state == Request::HEADERS);
 		assert(request.request != nullptr);
@@ -365,7 +365,7 @@ HttpServerConnection::HandleLine(std::string_view line, bool has_more) noexcept
 
 		if (!header_parse_line(*request.request->pool,
 				       request.request->headers,
-				       line)) {
+				       StripRight(line))) {
 			ProtocolError("malformed HTTP header line");
 			return false;
 		}
@@ -414,7 +414,12 @@ HttpServerConnection::FeedHeaders(const std::string_view b) noexcept
 
 		remaining = _remaining;
 
-		line = StripRight(line);
+		/* RFC 9112 2.2: the terminator is LF with one
+		   optional CR; strip no more than that, or else a
+		   line consisting of whitespace would end the header
+		   section here and nowhere else (request smuggling) */
+		if (line.ends_with('\r'))
+			line.remove_suffix(1);
 
 		if (!HandleLine(line, !remaining.empty()))
 			return BufferedResult::DESTROYED;

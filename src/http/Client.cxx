@@ -951,7 +951,7 @@ HttpClient::HandleLine(std::string_view line)
 	       response.state == Response::State::HEADERS);
 
 	if (response.state == Response::State::STATUS)
-		ParseStatusLine(line);
+		ParseStatusLine(StripRight(line));
 	else if (!line.empty()) {
 		if (line.size() >= MAX_HTTP_HEADER_SIZE)
 			throw HttpClientError(HttpClientErrorCode::GARBAGE,
@@ -962,7 +962,8 @@ HttpClient::HandleLine(std::string_view line)
 			throw HttpClientError(HttpClientErrorCode::GARBAGE,
 					      "Too many response headers");
 
-		if (!header_parse_line(caller_pool, response.headers, line))
+		if (!header_parse_line(caller_pool, response.headers,
+				       StripRight(line)))
 			throw HttpClientError(HttpClientErrorCode::GARBAGE,
 					      "malformed HTTP header line");
 	} else
@@ -1004,8 +1005,16 @@ HttpClient::ParseHeaders(const std::string_view b)
 		std::string_view line = s.first;
 		remaining = s.second;
 
+		/* RFC 9112 2.2: the terminator is LF with one
+		   optional CR; strip no more than that, or else a
+		   line consisting of whitespace would end the header
+		   section here and nowhere else (response
+		   smuggling) */
+		if (line.ends_with('\r'))
+			line.remove_suffix(1);
+
 		/* handle this line */
-		HandleLine(StripRight(line));
+		HandleLine(line);
 
 		if (response.state != Response::State::HEADERS) {
 			/* header parsing is finished */
