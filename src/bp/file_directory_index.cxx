@@ -9,6 +9,7 @@
 #include "AllocatorPtr.hxx"
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 
@@ -62,9 +63,21 @@ Request::OnDirectoryIndexStat(const struct statx &st) noexcept
 }
 
 inline void
-Request::OnDirectoryIndexStatError([[maybe_unused]] int error) noexcept
+Request::OnDirectoryIndexStatError(int error) noexcept
 {
 	assert(translate.pending_response);
+
+	switch (error) {
+	case ENOENT:
+	case ENOTDIR:
+		/* not a directory */
+		break;
+
+	default:
+		/* we don't know whether this is a directory */
+		LogDispatchErrno(error, "Failed to check directory");
+		return;
+	}
 
 	OnTranslateResponseAfterDirectoryIndex(std::move(translate.pending_response));
 }

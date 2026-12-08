@@ -97,6 +97,14 @@ TestTranslationHandler::HandleRootLayoutBase(const std::string_view base,
 				/* let beng-proxy split off the
 				   PATH_INFO */
 				.Enotdir("dummy"sv);
+	} else if (base == "/fnf/"sv) {
+		if (request.file_not_found.data() != nullptr) {
+			response.Status(HttpStatus::NOT_FOUND).Message("fnf"sv);
+		} else {
+			response.Base(base).EasyBase()
+				.Path(document_root, "/"sv).DocumentRoot(document_root);
+			response.FileNotFound("dummy"sv);
+		}
 	} else if (base == "/beneath/"sv) {
 		if (request.file_not_found.data() != nullptr) {
 			response.Status(HttpStatus::NOT_FOUND).Message("gone"sv);
@@ -174,6 +182,7 @@ TestTranslationHandler::OnTranslationRequest(const Translation::Server::Request 
 			.Base("/index/"sv)
 			.Base("/ctl/"sv)
 			.Base("/script/"sv)
+			.Base("/fnf/"sv)
 			.Base("/beneath/"sv)
 			.Base("/wfu/"sv)
 			.Base("/enotdir/"sv);
@@ -299,6 +308,11 @@ TEST_F(BengProxyTest, All)
 	/* the suffix is matched on the unescaped path, or else this
 	   would deliver the source code */
 	EXPECT_EQ(StringRequest("http://dummy/script/dump%2Epl?q"), "200 SCRIPT_FILENAME=dump.pl REQUEST_URI=/script/dump%2Epl?q SCRIPT_NAME=/script/dump%2Epl PATH_INFO= QUERY_STRING=q"sv);
+
+	// FILE_NOT_FOUND
+	EXPECT_EQ(StringRequest("http://dummy/fnf/index.txt"), "200 hello"sv);
+	EXPECT_EQ(StringRequest("http://dummy/fnf/missing.txt"), "404 fnf"sv);
+	EXPECT_EQ(StringRequest("http://dummy/fnf/index.txt/x"), "404 fnf"sv);
 
 	// BENEATH
 	EXPECT_EQ(StringRequest("http://dummy/beneath/dump.pl"), "404 gone"sv);

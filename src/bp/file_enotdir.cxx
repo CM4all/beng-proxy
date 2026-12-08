@@ -112,8 +112,25 @@ Request::OnEnotdirStatError(int error) noexcept
 {
 	assert(translate.pending_response);
 
-	if (error != ENOTDIR || SubmitEnotdir(*translate.pending_response))
-		OnTranslateResponseAfterEnotdir(std::move(translate.pending_response));
+	switch (error) {
+	case ENOTDIR:
+		if (!SubmitEnotdir(*translate.pending_response))
+			return;
+
+		break;
+
+	case ENOENT:
+		/* the file does not exist; the file handler will
+		   generate the error response */
+		break;
+
+	default:
+		/* we don't know whether this is a directory */
+		LogDispatchErrno(error, "Failed to check file");
+		return;
+	}
+
+	OnTranslateResponseAfterEnotdir(std::move(translate.pending_response));
 }
 
 inline void

@@ -39,10 +39,17 @@ Request::OnFileNotFoundStatError(int error) noexcept
 {
 	assert(translate.pending_response);
 
-	if (error == ENOENT)
+	switch (error) {
+	case ENOENT:
+	case ENOTDIR:
+		/* the file does not exist */
 		SubmitFileNotFound(*translate.pending_response);
-	else
-		OnTranslateResponseAfterFileNotFound(std::move(translate.pending_response));
+		break;
+
+	default:
+		/* we don't know whether the file exists */
+		LogDispatchErrno(error, "Failed to check file");
+	}
 }
 
 void
