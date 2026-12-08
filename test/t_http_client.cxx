@@ -286,6 +286,17 @@ struct HttpClientFactory {
 				    "hello world"sv);
 	}
 
+	/**
+	 * A response with a header line which contains only
+	 * whitespace.
+	 */
+	auto *NewWhitespaceHeaderLine(struct pool &, EventLoop &event_loop) {
+		return NewForkWrite(event_loop, "HTTP/1.1 200 OK\r\n"
+				    "content-length: 5\r\n"
+				    " \r\n"
+				    "hello"sv);
+	}
+
 	auto *NewHold(struct pool &pool, EventLoop &event_loop) noexcept {
 		return NewWithServer(pool, event_loop,
 				     DemoHttpServerConnection::Mode::HOLD);
@@ -663,8 +674,34 @@ TYPED_TEST_P(HttpClientTest, ExcessData)
 	EXPECT_EQ(c.lease_action, PutAction::DESTROY);
 }
 
+/**
+ * The server sends a header line which contains only whitespace.  It
+ * must not be mistaken for the empty line which ends the header
+ * section, or else the rest of the response is parsed as the body.
+ */
+TYPED_TEST_P(HttpClientTest, WhitespaceHeaderLine)
+{
+	Instance instance;
+	TypeParam factory{instance.event_loop};
+	Context c{instance};
+
+	c.connection = factory.NewWhitespaceHeaderLine(*c.pool, c.event_loop);
+	c.connection->Request(c.pool, c,
+			      HttpMethod::GET, "/foo", {},
+			      nullptr, false,
+			      c, c.cancel_ptr);
+	pool_commit();
+
+	c.WaitForEnd();
+
+	EXPECT_EQ(c.status, HttpStatus{});
+	EXPECT_FALSE(c.body_eof);
+	EXPECT_NE(c.request_error, nullptr);
+}
+
 REGISTER_TYPED_TEST_SUITE_P(HttpClientTest,
 			    ExcessData,
+			    WhitespaceHeaderLine,
 			    NoKeepalive,
 			    IgnoredRequestBody,
 			    Expect100ContinueSplice,

@@ -1275,6 +1275,41 @@ TYPED_TEST(HttpServerTest, DuplicateFramingHeaders)
 }
 
 /**
+ * Only an empty line ends the header section; a line which contains
+ * just whitespace must not be mistaken for one, or else the rest of
+ * the input is parsed as another request.
+ */
+TYPED_TEST(HttpServerTest, WhitespaceHeaderLine)
+{
+	static constexpr std::string_view requests[] = {
+		"GET / HTTP/1.1\r\nhost: x\r\n \r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"GET / HTTP/1.1\r\nhost: x\r\n\t\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"GET / HTTP/1.1\r\nhost: x\r\n\0\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		/* a "\r" of its own is not a line terminator */
+		"GET / HTTP/1.1\r\nhost: x\r\n\r\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		/* obsolete line folding (RFC 9112 5.2) */
+		"GET / HTTP/1.1\r\nhost: x\r\n y\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+	};
+
+	for (const auto request : requests) {
+		auto server = this->MakeServer();
+
+		bool handled = false;
+		server.SetRequestHandler([&handled](IncomingHttpRequest &r, CancellablePointer &) noexcept {
+			handled = true;
+			r.body.Clear();
+			r.SendResponse(HttpStatus::OK, {}, nullptr);
+		});
+
+		auto client = server.MakeRawClient();
+		client->Write(AsBytes(request));
+		server.WaitClosed();
+
+		EXPECT_FALSE(handled);
+	}
+}
+
+/**
  * Test with raw client; the server holds back the request body and we
  * approve it byte by byte.
  */
