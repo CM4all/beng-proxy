@@ -23,6 +23,7 @@
 #include "istream/istream_string.hxx"
 #include "AllocatorPtr.hxx"
 #include "uri/Args.hxx"
+#include "uri/Base.hxx"
 #include "uri/PEdit.hxx"
 #include "uri/PEscape.hxx"
 #include "uri/PNormalize.hxx"
@@ -649,6 +650,18 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 				_response.reset();
 				LogDispatchError(HttpStatus::BAD_GATEWAY,
 						 "Base mismatch", 1);
+				return;
+			}
+
+			if (IsNonCanonicalTail(uri)) {
+				/* the layout item is eventually
+				   applied to the tail with this
+				   collapsed away, so matching items
+				   here would check a different
+				   string */
+				_response.reset();
+				LogDispatchError(HttpStatus::BAD_REQUEST,
+						 "Non-canonical URI", 1);
 				return;
 			}
 		}
