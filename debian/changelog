@@ -8,6 +8,7 @@ cm4all-beng-proxy (22.6) unstable; urgency=low
   * bp: reject non-canonical URIs in LAYOUT with REGEX_TAIL
   * bp/mod_auth_easy: fail closed if the ".access" file cannot be opened
   * spawn: apply socket domain whitelist to socketpair()
+  * spawn: require canonical mount target paths
   * translation: CONTENT_TYPE_LOOKUP may reject a file type with STATUS
   * translation: new packet SCRIPT_SUFFIX executes certain file types
   * lb/ping: accept replies only from the pinged host
