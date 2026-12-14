@@ -1184,13 +1184,10 @@ HttpCache::Found(const HttpCacheRequestInfo &info,
 {
 	++stats.hits;
 
-	if (!info.no_cache && !CheckCacheRequest(caller_pool, info, document, handler))
-		return;
-
-	if (http_cache_may_serve(GetEventLoop(), info, document))
-		Serve(caller_pool, document, key,
-		      handler);
-	else if (info.only_if_cached)
+	if (http_cache_may_serve(GetEventLoop(), info, document)) {
+		if (CheckCacheRequest(caller_pool, info, document, handler))
+			Serve(caller_pool, document, key, handler);
+	} else if (info.only_if_cached)
 		/* see RFC 9111 5.2.1.7 */
 		handler.InvokeResponse(HttpStatus::GATEWAY_TIMEOUT,
 				       {}, UnusedIstreamPtr());
