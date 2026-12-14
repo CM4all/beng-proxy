@@ -556,6 +556,18 @@ tcache_regex_input(AllocatorPtr alloc,
 		uri = unescaped_uri;
 	}
 
+	if (!response.regex_raw)
+		/* the cached response is applied to the normalized URI
+		   path (TranslateResponse::CacheLoad()), so the
+		   (inverse) regex must be matched against that same
+		   string */
+		uri = NormalizeUriPath(alloc, uri);
+
+	if (!response.unsafe_base && !uri_path_verify_paranoid(uri))
+		/* check the client's part before a prefix hides its
+		   first segment */
+		return {};
+
 	if (response.regex_on_host_uri) {
 		if (uri.starts_with('/'))
 			uri.remove_prefix(1);
@@ -564,13 +576,6 @@ tcache_regex_input(AllocatorPtr alloc,
 
 	if (response.regex_on_user_uri)
 		uri = alloc.Concat(user != nullptr ? user : "", '@', uri);
-
-	if (!response.regex_raw)
-		/* the cached response is applied to the normalized URI
-		   path (TranslateResponse::CacheLoad()), so the
-		   (inverse) regex must be matched against that same
-		   string */
-		uri = NormalizeUriPath(alloc, uri);
 
 	return uri;
 }
