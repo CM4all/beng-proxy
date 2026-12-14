@@ -1097,6 +1097,86 @@ TEST(TranslationCache, ExpandUnsafeBase)
 	       .File(MakeFileAddress("/var/www/../x.html")));
 }
 
+/**
+ * A dot-dot segment at the start of the REGEX_TAIL must be rejected
+ * even if REGEX_ON_USER_URI prepends "user@".
+ */
+TEST(TranslationCache, ExpandUserUriDotDot)
+{
+	Instance instance;
+	struct pool &pool = instance.root_pool;
+	auto &cache = instance.cache;
+
+	static constexpr const char *regex = "^([^@]+)@(.*)$";
+
+	/* fail on cache miss */
+
+	FeedError(pool, cache, MakeRequest("/user_uri0/%2e%2e/x").User("bob"),
+		  MakeResponse(pool).Base("/user_uri0/")
+		  .RegexTail(regex).RegexOnUserUri()
+		  .File(MakeFileAddress("/home/bob/x").ExpandPath("/home/\\1/\\2")));
+
+	/* feed */
+
+	Feed(pool, cache, MakeRequest("/user_uri1/foo").User("bob"),
+	     MakeResponse(pool).Base("/user_uri1/")
+	     .RegexTail(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo").ExpandPath("/home/\\1/\\2")),
+	     MakeResponse(pool).Base("/user_uri1/")
+	     .RegexTail(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo")));
+
+	Feed(pool, cache, MakeRequest("/user_uri2/foo").User("bob"),
+	     MakeResponse(pool).Base("/user_uri2/")
+	     .RegexTailUnescape(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo").ExpandPath("/home/\\1/\\2")),
+	     MakeResponse(pool).Base("/user_uri2/")
+	     .RegexTailUnescape(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo")));
+
+	Feed(pool, cache, MakeRequest("/user_uri3/foo").User("bob"),
+	     MakeResponse(pool).UnsafeBase("/user_uri3/")
+	     .RegexTail(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo").ExpandPath("/home/\\1/\\2")),
+	     MakeResponse(pool).UnsafeBase("/user_uri3/")
+	     .RegexTail(regex).RegexOnUserUri()
+	     .File(MakeFileAddress("/home/bob/foo")));
+
+	/* the items work */
+
+	Cached(pool, cache, MakeRequest("/user_uri1/bar").User("bob"),
+	       MakeResponse(pool).Base("/user_uri1/")
+	       .RegexTail(regex).RegexOnUserUri()
+	       .File(MakeFileAddress("/home/bob/bar")));
+
+	Cached(pool, cache, MakeRequest("/user_uri2/bar").User("bob"),
+	       MakeResponse(pool).Base("/user_uri2/")
+	       .RegexTailUnescape(regex).RegexOnUserUri()
+	       .File(MakeFileAddress("/home/bob/bar")));
+
+	/* fail (no UNSAFE_BASE) */
+
+	for (const char *tail : {"../x", "%2e%2e/x", ".%2e/x", "%2e./x", "%2E%2E/x"}) {
+		CachedError(pool, cache,
+			    MakeRequest(AllocatorPtr{pool}.Concat("/user_uri1/", tail)).User("bob"));
+		CachedError(pool, cache,
+			    MakeRequest(AllocatorPtr{pool}.Concat("/user_uri2/", tail)).User("bob"));
+	}
+
+	/* double-encoded, decoded by REGEX_UNESCAPE and by the
+	   expansion */
+	CachedError(pool, cache, MakeRequest("/user_uri2/%252e%252e/x").User("bob"));
+
+	/* success (with UNSAFE_BASE) */
+
+	for (const char *tail : {"%2e%2e/x", ".%2e/x", "%2e./x"})
+		Cached(pool, cache,
+		       MakeRequest(AllocatorPtr{pool}.Concat("/user_uri3/", tail)).User("bob"),
+		       MakeResponse(pool).UnsafeBase("/user_uri3/")
+		       .RegexTail(regex).RegexOnUserUri()
+		       .File(MakeFileAddress("/home/bob/../x")));
+}
+
 TEST(TranslationCache, Layout)
 {
 	Instance instance;

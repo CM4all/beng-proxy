@@ -32,6 +32,11 @@ struct MakeRequest : TranslateRequest {
 		return std::move(*this);
 	}
 
+	MakeRequest &&User(const char *value) {
+		user = value;
+		return std::move(*this);
+	}
+
 	MakeRequest &&QueryString(const char *value) {
 		query_string = value;
 		return std::move(*this);
@@ -126,6 +131,11 @@ struct MakeResponse : TranslateResponse {
 	MakeResponse &&RegexTailUnescape(const char *value) {
 		regex_unescape = true;
 		return RegexTail(value);
+	}
+
+	MakeResponse &&RegexOnUserUri() {
+		regex_on_user_uri = true;
+		return std::move(*this);
 	}
 
 	MakeResponse &&InverseRegex(const char *value) {
