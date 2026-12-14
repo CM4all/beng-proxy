@@ -779,6 +779,17 @@ FilterCache::Serve(FilterCacheItem &item,
 
 	assert(!item.body || ((CacheItem &)item).GetSize() >= item.size);
 
+	if (http_status_is_empty(item.status)) {
+		assert(!item.body);
+
+		/* without a body, nobody holds a lease on the item;
+		   copy the headers to the caller's pool */
+		handler.InvokeResponse(item.status,
+				       StringMap{caller_pool, item.headers},
+				       UnusedIstreamPtr{});
+		return;
+	}
+
 	auto response_body = item.body
 		? istream_rubber_new(caller_pool, rubber, item.body.GetId(),
 				     0, item.size, false)
