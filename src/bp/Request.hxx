@@ -490,6 +490,13 @@ private:
 	 */
 	bool transformed = false;
 
+	/**
+	 * Was a backend response not shareable with other clients
+	 * (see IsSharedCacheable())?  If so, the #EncodingCache must
+	 * not be used.
+	 */
+	bool not_shared_cacheable = false;
+
 #ifndef NDEBUG
 	bool response_sent = false;
 #endif

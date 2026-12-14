@@ -12,6 +12,7 @@
 #include "session/Lease.hxx"
 #include "http/CommonHeaders.hxx"
 #include "http/IncomingRequest.hxx"
+#include "http/cache/CacheControl.hxx"
 #include "widget/Context.hxx"
 #include "translation/Vary.hxx"
 #include "uri/Args.hxx"
@@ -142,6 +143,11 @@ Request::ForwardResponseHeaders(HttpStatus status,
 				void *relocate_ctx,
 				const HeaderForwardSettings &settings) noexcept
 {
+	/* check this before forward_response_headers() removes
+	   "Set-Cookie" */
+	if (!IsSharedCacheable(src))
+		not_shared_cacheable = true;
+
 	auto headers = forward_response_headers(pool, status, src,
 						request.local_host_and_port,
 						session_cookie,

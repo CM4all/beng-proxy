@@ -122,11 +122,6 @@ GetEncodingCacheKey(AllocatorPtr alloc,
 	   has rejected everything else */
 	assert(!response_headers.ContainsContentRange());
 
-	if (!IsSharedCacheable(response_headers.GetMap()))
-		/* the EncodingCache is shared by all users, but this
-		   response is not */
-		return StringWithHash{nullptr};
-
 	if (const auto digest = response_headers.GetSloppy(digest_header);
 	    digest.data() != nullptr)
 		/* if there's a "Digest" response header, use that,
@@ -210,10 +205,15 @@ inline void
 Request::ApplyAutoCompress(HttpHeaders &response_headers,
 			   UnusedIstreamPtr &response_body) noexcept
 {
+	/* the EncodingCache is shared by all users */
+	EncodingCache *const encoding_cache = not_shared_cacheable
+		? nullptr
+		: instance.encoding_cache.get();
+
 #ifdef HAVE_BROTLI
 	if ((translate.response->auto_brotli ||
 	     translate.auto_brotli) &&
-	    MaybeAutoCompress(instance.encoding_cache.get(), pool,
+	    MaybeAutoCompress(encoding_cache, pool,
 			      request.headers,
 			      resource_tag,
 			      response_headers, response_body, "br"sv,
@@ -227,7 +227,7 @@ Request::ApplyAutoCompress(HttpHeaders &response_headers,
 #endif
 
 	if (translate.response->auto_gzip)
-		MaybeAutoCompress(instance.encoding_cache.get(), pool,
+		MaybeAutoCompress(encoding_cache, pool,
 				  request.headers,
 				  resource_tag,
 				  response_headers, response_body, "gzip"sv,
@@ -1072,6 +1072,9 @@ Request::OnHttpResponse(HttpStatus status, StringMap &&_headers,
 
 		const Transformation *transformation = PopTransformation();
 		if (transformation != nullptr) {
+			if (!IsSharedCacheable(headers))
+				not_shared_cacheable = true;
+
 			ApplyTransformation(status, std::move(headers), std::move(body),
 					    *transformation);
 			return;
