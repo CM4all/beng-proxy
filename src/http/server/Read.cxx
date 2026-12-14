@@ -372,7 +372,7 @@ HttpServerConnection::HandleLine(std::string_view line, bool has_more) noexcept
 
 		if (!header_parse_line(*request.request->pool,
 				       request.request->headers,
-				       StripRight(line))) {
+				       line)) {
 			ProtocolError("malformed HTTP header line");
 			return false;
 		}
