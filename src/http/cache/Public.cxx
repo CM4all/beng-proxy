@@ -1166,8 +1166,7 @@ http_cache_may_serve(EventLoop &event_loop,
 		     const HttpCacheRequestInfo &info,
 		     const HttpCacheDocument &document) noexcept
 {
-	return info.only_if_cached ||
-		(!info.no_cache && document.info.expires >= event_loop.SystemNow());
+	return !info.no_cache && document.info.expires >= event_loop.SystemNow();
 }
 
 inline void
@@ -1191,6 +1190,10 @@ HttpCache::Found(const HttpCacheRequestInfo &info,
 	if (http_cache_may_serve(GetEventLoop(), info, document))
 		Serve(caller_pool, document, key,
 		      handler);
+	else if (info.only_if_cached)
+		/* see RFC 9111 5.2.1.7 */
+		handler.InvokeResponse(HttpStatus::GATEWAY_TIMEOUT,
+				       {}, UnusedIstreamPtr());
 	else
 		Revalidate(caller_pool, parent_stopwatch,
 			   key, params,
