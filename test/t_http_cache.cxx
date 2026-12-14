@@ -273,6 +273,50 @@ run_cache_test(Instance &instance, const Request &request, bool cached)
 	}
 }
 
+/**
+ * Send a request and return the response status.
+ */
+static HttpStatus
+run_status_test(Instance &instance, const Request &request, bool cached)
+{
+	auto pool = pool_new_linear(instance.root_pool, "t_http_cache", 8192);
+	const AllocatorPtr alloc{pool};
+	auto uwa = MakeHttpAddress(request.uri).Host("foo");
+	const ResourceAddress address(uwa);
+
+	instance.resource_loader.current_request = cached ? nullptr : &request;
+	instance.resource_loader.got_request = false;
+
+	StringMap headers;
+	if (request.request_headers != nullptr) {
+		GrowingBuffer gb;
+		gb.Write(request.request_headers);
+
+		header_parse_buffer(alloc, headers, std::move(gb));
+	}
+
+	RecordingHttpResponseHandler handler(instance.root_pool,
+					     instance.event_loop);
+
+	DeferHttpResponseHandler defer_handler(instance.root_pool,
+					       instance.event_loop,
+					       handler);
+
+	CancellablePointer cancel_ptr;
+	http_cache_request(*instance.cache, pool, nullptr, {},
+			   request.method, address,
+			   std::move(headers), nullptr,
+			   defer_handler, cancel_ptr);
+
+	if (handler.IsAlive())
+		instance.event_loop.Run();
+
+	EXPECT_NE(instance.resource_loader.got_request, cached);
+	EXPECT_FALSE(handler.IsAlive());
+	EXPECT_EQ(handler.error, nullptr);
+	return handler.status;
+}
+
 TEST(HttpCache, Basic)
 {
 	Instance instance;
@@ -541,4 +585,104 @@ TEST(HttpCache, Tag)
 	run_cache_test(instance, r2, false);
 	run_cache_test(instance, request, false);
 	run_cache_test(instance, request, true);
+}
+
+/**
+ * "only-if-cached" must not return a stale document.
+ */
+TEST(HttpCache, OnlyIfCached)
+{
+	Instance instance;
+
+	static constexpr Request fresh{
+		.uri = "/only-if-cached-fresh",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"expires: " EXPIRES "\n",
+		.response_body = "foo",
+	};
+
+	static constexpr Request max_age_0{
+		.uri = "/only-if-cached-max-age-0",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"cache-control: max-age=0\n",
+		.response_body = "foo",
+	};
+
+	static constexpr Request no_freshness{
+		.uri = "/only-if-cached-no-freshness",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n",
+		.response_body = "foo",
+	};
+
+	for (const auto &r : {fresh, max_age_0, no_freshness})
+		run_cache_test(instance, r, false);
+
+	auto r = fresh;
+	r.request_headers = "cache-control: only-if-cached\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::OK);
+
+	r = max_age_0;
+	r.request_headers = "cache-control: only-if-cached\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::GATEWAY_TIMEOUT);
+
+	r = no_freshness;
+	r.request_headers = "cache-control: only-if-cached\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::GATEWAY_TIMEOUT);
+
+	/* an uncached document */
+	r.uri = "/only-if-cached-miss";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::GATEWAY_TIMEOUT);
+}
+
+/**
+ * The client's preconditions must not be evaluated against a stale
+ * document before it has been revalidated.
+ */
+TEST(HttpCache, ConditionalStale)
+{
+	Instance instance;
+
+	static constexpr Request stale{
+		.uri = "/conditional-stale",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"etag: \"abc\"\n"
+		"cache-control: max-age=0\n",
+		.response_body = "foo",
+	};
+
+	run_cache_test(instance, stale, false);
+
+	/* the origin is asked first */
+	static constexpr Request not_modified{
+		.uri = stale.uri,
+		.request_headers = "if-none-match: \"abc\"\n",
+		.status = HttpStatus::NOT_MODIFIED,
+		.response_headers = "date: " DATE "\n"
+		"etag: \"abc\"\n",
+	};
+
+	instance.resource_loader.validated = false;
+	EXPECT_EQ(run_status_test(instance, not_modified, false),
+		  HttpStatus::NOT_MODIFIED);
+	EXPECT_TRUE(instance.resource_loader.validated);
+
+	/* a fresh document is checked without asking the origin */
+	static constexpr Request fresh{
+		.uri = "/conditional-fresh",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"etag: \"abc\"\n"
+		"expires: " EXPIRES "\n",
+		.response_body = "foo",
+	};
+
+	run_cache_test(instance, fresh, false);
+
+	auto r = fresh;
+	r.request_headers = "if-none-match: \"abc\"\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::NOT_MODIFIED);
 }
