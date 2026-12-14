@@ -266,6 +266,13 @@ HttpServerConnection::HeadersFinished(bool has_more) noexcept
 		return false;
 	}
 
+	if (transfer_encoding != nullptr &&
+	    content_length_string != nullptr) [[unlikely]] {
+		/* RFC 9112 6.1 */
+		ProtocolError("both Transfer-Encoding and Content-Length request headers");
+		return false;
+	}
+
 	off_t content_length = -1;
 	const bool chunked = transfer_encoding != nullptr && StringIsEqualIgnoreCase(transfer_encoding, "chunked");
 	if (transfer_encoding != nullptr && !chunked) [[unlikely]] {

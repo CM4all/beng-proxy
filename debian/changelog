@@ -5,6 +5,7 @@ cm4all-beng-proxy (22.7) unstable; urgency=low
   * tcache: reject dot-dot tails with REGEX_TAIL and REGEX_ON_USER_URI
   * http_cache: don't serve stale documents for "only-if-cached"
   * http_cache: revalidate stale documents before evaluating preconditions
+  * http_server: reject requests with both Transfer-Encoding and Content-Length
 
  --   
 
