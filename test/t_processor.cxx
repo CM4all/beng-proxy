@@ -68,9 +68,11 @@ embed_inline_widget(struct pool &pool,
 }
 
 RewriteUriMode
-parse_uri_mode(std::string_view) noexcept
+parse_uri_mode(std::string_view s) noexcept
 {
-	return RewriteUriMode::DIRECT;
+	return s == "response"sv
+		? RewriteUriMode::RESPONSE
+		: RewriteUriMode::DIRECT;
 }
 
 static constexpr auto rewritten_uri = "REWRITTEN"sv;
@@ -342,4 +344,33 @@ TEST(Processor, WidgetHeaderReserved)
 				 /* not "X-" at all */
 				 "Host", "host"})
 		EXPECT_FALSE(WidgetHeaderAccepted(name)) << name;
+}
+
+/**
+ * c:mode=response must not request the response of the widget being
+ * processed (infinite recursion).
+ */
+TEST(Processor, ResponseModeSelf)
+{
+	static constexpr auto html =
+		R"(<a c:base="widget" c:mode="response" href="/x">z</a>)"sv;
+
+	n_rewrite_widget_uri = 0;
+	EXPECT_EQ(Process(html, PROCESSOR_REWRITE_URL),
+		  R"(<a   href="/x">z</a>)"sv);
+	EXPECT_EQ(n_rewrite_widget_uri, 0U);
+}
+
+/**
+ * Control group: c:mode=response for a child widget is allowed.
+ */
+TEST(Processor, ResponseModeChild)
+{
+	static constexpr auto html =
+		R"(<c:widget id="x" type="foo"/><a c:base="child" c:mode="response" href="x/">z</a>)"sv;
+
+	n_rewrite_widget_uri = 0;
+	EXPECT_EQ(Process(html, PROCESSOR_REWRITE_URL|PROCESSOR_CONTAINER),
+		  R"(foo:x<a   href="REWRITTEN">z</a>)"sv);
+	EXPECT_EQ(n_rewrite_widget_uri, 1U);
 }
