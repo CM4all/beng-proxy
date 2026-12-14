@@ -741,7 +741,10 @@ Request::ApplyFilter(HttpStatus status, StringMap &&headers2,
 
 	previous_status = status;
 
-	const StringWithHash source_tag = resource_tag_append_etag(pool, resource_tag, headers2);
+	/* headers2 may lack "Set-Cookie" (see ForwardResponseHeaders()) */
+	const StringWithHash source_tag = not_shared_cacheable
+		? StringWithHash{nullptr}
+		: resource_tag_append_etag(pool, resource_tag, headers2);
 
 	resource_tag = StringWithHash{nullptr};
 
