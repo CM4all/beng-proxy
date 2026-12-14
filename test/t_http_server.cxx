@@ -1254,6 +1254,24 @@ TYPED_TEST(HttpServerTest, DuplicateFramingHeaders)
 		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
 		"POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\ntransfer-encoding: chunked\r\n\r\n"
 		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		/* RFC 9112 6.1 */
+		"POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\ncontent-length: 1\r\n\r\n"
+		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ncontent-length: 1\r\ntransfer-encoding: chunked\r\n\r\n"
+		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		/* control characters in framing header values */
+		"POST / HTTP/1.1\r\ncontent-length: 1\0\r\n\r\n"
+		"AGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ncontent-length: 1\x0b\r\n\r\n"
+		"AGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ncontent-length: 1\r\r\n\r\n"
+		"AGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ncontent-length:\x01 1\r\n\r\n"
+		"AGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ntransfer-encoding: chunked\x0c\r\n\r\n"
+		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
+		"POST / HTTP/1.1\r\ntransfer-encoding: chunked\0\r\n\r\n"
+		"1\r\nA\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\n\r\n"sv,
 	};
 
 	for (const auto request : requests) {
@@ -1272,6 +1290,30 @@ TYPED_TEST(HttpServerTest, DuplicateFramingHeaders)
 
 		EXPECT_FALSE(handled);
 	}
+}
+
+/**
+ * Optional whitespace (SP and HTAB) around a header value is allowed.
+ */
+TYPED_TEST(HttpServerTest, HeaderValueWhitespace)
+{
+	auto &instance = this->instance_;
+	auto server = this->MakeServer();
+	server.SetRequestHandler([](IncomingHttpRequest &request, CancellablePointer &) noexcept {
+		request.SendResponse(HttpStatus::OK, {},
+				     std::move(request.body));
+	});
+
+	auto client = server.MakeRawClient();
+	client->Write(AsBytes("POST / HTTP/1.1\r\ncontent-length:\t1 \t\r\n\r\nA"sv));
+	instance.event_loop.Run();
+
+	const auto response_buffer = client->TakeResponse();
+	std::string_view response = response_buffer;
+	EXPECT_TRUE(SkipPrefix(response, "HTTP/1.1 200 OK\r\n"sv));
+	EXPECT_TRUE(RemoveSuffix(response, "\n\r\nA"sv));
+
+	client->ReleaseSocket(false, PutAction::REUSE);
 }
 
 /**
