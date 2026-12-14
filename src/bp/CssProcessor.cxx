@@ -194,6 +194,13 @@ css_processor_parser_url(const CssParserValue *url, void *ctx) noexcept
 	    processor->container.IsRoot())
 		return;
 
+	if (processor->uri_rewrite.mode == RewriteUriMode::RESPONSE) {
+		/* the response of this widget is being generated;
+		   requesting it again would recurse */
+		processor->container.logger(2, "-c-mode:response not allowed");
+		return;
+	}
+
 	auto istream =
 		rewrite_widget_uri(processor->GetPool(),
 				   processor->ctx,

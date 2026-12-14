@@ -601,6 +601,13 @@ XmlProcessor::TransformUriAttribute(const XmlParserAttribute &attr,
 
 	assert(target_widget != nullptr);
 
+	if (mode == RewriteUriMode::RESPONSE && base != UriBase::CHILD) {
+		/* the response of this widget (or of its parent) is
+		   being generated; requesting it again would recurse */
+		container.logger(2, "c:mode=response requires c:base=child");
+		return;
+	}
+
 	if (target_widget->IsRoot() ||
 	    (target_widget->cls == nullptr && target_widget->class_name == nullptr))
 		return;

@@ -8,6 +8,7 @@ cm4all-beng-proxy (22.7) unstable; urgency=low
   * http_server: reject requests with both Transfer-Encoding and Content-Length
   * http_server: reject trailing control characters in header values
   * bp: don't put filtered personalized 4xx responses into the filter cache
+  * processor: refuse c:mode=response for the widget itself and its parent
 
  --   
 
