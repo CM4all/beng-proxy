@@ -777,6 +777,8 @@ TranslateCacheItem::VaryMatch(const TranslateRequest &other_request,
 	}
 }
 
+namespace {
+
 struct TranslateCacheMatchContext {
 	const TranslateRequest &request;
 	const bool find_base;
@@ -815,6 +817,8 @@ TranslateCacheMatchContext::Match(const CacheItem &_item) noexcept
 
 	return item.VaryMatch(request, false);
 }
+
+} // anonymous namespace
 
 TranslateCacheItem *
 TranslationCache::Get(const TranslateRequest &request,
