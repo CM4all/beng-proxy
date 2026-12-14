@@ -31,6 +31,8 @@ header_parse_line(AllocatorPtr alloc, StringMap &headers,
 		return false;
 
 	value = StripLeft(value);
+	while (value.ends_with(' ') || value.ends_with('\t'))
+		value.remove_suffix(1);
 
 	headers.Add(alloc, alloc.DupToLower(name), alloc.DupZ(value));
 	return true;
