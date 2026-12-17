@@ -1,6 +1,6 @@
 cm4all-beng-proxy (22.8) unstable; urgency=low
 
-  * 
+  * spawn: don't overflow the EXEC_COMPLETE datagram
 
  --   
 
