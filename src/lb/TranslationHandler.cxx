@@ -48,7 +48,8 @@ LbTranslationHandler::GetCacheStats() const noexcept
 void
 LbTranslationHandler::FlushCache()
 {
-	cache.reset();
+	if (cache)
+		cache->Clear();
 }
 
 void
