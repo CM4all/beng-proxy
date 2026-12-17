@@ -30,7 +30,7 @@ public:
 	void InvokeResponse(HttpStatus status, StringMap &&headers,
 			    B &&body) noexcept {
 		assert(http_status_is_valid(status));
-		assert(!http_status_is_empty(status) || !body);
+		assert(!http_status_is_empty(status) || !static_cast<bool>(body));
 
 		OnHttpResponse(status, std::move(headers), std::forward<B>(body));
 	}
