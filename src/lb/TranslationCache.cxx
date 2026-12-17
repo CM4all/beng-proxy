@@ -9,10 +9,9 @@
 #include "translation/Response.hxx"
 #include "translation/Protocol.hxx"
 #include "stats/CacheStats.hxx"
+#include "util/StringSplit.hxx"
 
 #include <memory>
-
-#include <string.h>
 
 using std::string_view_literals::operator""sv;
 
@@ -200,13 +199,13 @@ KeyVaryMatch(std::string_view item, const char *request) noexcept
  * #TranslateRequest (for #CONTROL_TCACHE_INVALIDATE).
  */
 static bool
-MatchKey(const char *key, const TranslateRequest &request) noexcept
+MatchKey(std::string_view key, const TranslateRequest &request) noexcept
 {
-	const char *separator = strchr(key, '|');
-	assert(separator != nullptr);
+	const auto [host, listener_tag] = Split(key, '|');
+	assert(listener_tag.data() != nullptr);
 
-	return KeyVaryMatch({key, separator}, request.host) &&
-		KeyVaryMatch(separator + 1, request.listener_tag);
+	return KeyVaryMatch(host, request.host) &&
+		KeyVaryMatch(listener_tag, request.listener_tag);
 }
 
 static bool
@@ -231,13 +230,13 @@ LbTranslationCache::Invalidate(const TranslationInvalidateRequest &request) noex
 
 	if (request.site != nullptr)
 		per_site.remove_and_dispose_key_if(request.site, [&request](const Item &item){
-			return MatchKey(item.key.c_str(), request) && MatchItem(item, request);
+			return MatchKey(item.key, request) && MatchItem(item, request);
 		}, [this](Item *item){
 			cache.RemoveItem(*item);
 		});
 	else
 		cache.RemoveIf([&request](const Item &item){
-			return MatchKey(item.key.c_str(), request) && MatchItem(item, request);
+			return MatchKey(item.key, request) && MatchItem(item, request);
 		});
 }
 
