@@ -224,6 +224,22 @@ MatchItem(const LbTranslationCache::Item &item,
 void
 LbTranslationCache::Invalidate(const TranslationInvalidateRequest &request) noexcept
 {
+	/* ignore TCACHE_INVALIDATE with unsupported commands; they
+	   cannot possibly match */
+	if (request.uri != nullptr ||
+	    request.param != nullptr ||
+	    request.session.data() != nullptr ||
+	    request.realm_session.data() != nullptr ||
+	    request.remote_host != nullptr ||
+	    request.accept_language != nullptr ||
+	    request.user_agent != nullptr ||
+	    request.query_string != nullptr ||
+	    request.internal_redirect.data() != nullptr ||
+	    request.enotdir.data() != nullptr ||
+	    request.user != nullptr)
+		[[unlikely]]
+		return;
+
 	if ((request.host != nullptr && !seen_vary.host) ||
 	    (request.listener_tag != nullptr && !seen_vary.listener_tag))
 		return;
