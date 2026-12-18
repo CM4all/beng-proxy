@@ -108,7 +108,7 @@ CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) noexcept
 }
 
 inline void
-CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t) noexcept
+CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t, bool pressure) noexcept
 {
 	last_check = GetEventLoop().SteadyNow();
 
@@ -116,15 +116,15 @@ CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t) noexcept
 	   reclaimable memory; don't use it */
 	const uint_least64_t usage = GetMemoryUsage();
 
-	if (limit > 0 && usage < light_pressure_threshold) {
+	if (limit > 0 && usage < light_pressure_threshold && !pressure) {
 		/* false alarm - we're well below the configured
 		   limit */
 		repeat_counter = 0;
 		return;
 	}
 
-	fmt::print(stderr, "Spawner memory warning: {} of {} bytes used\n",
-		   usage, limit);
+	fmt::print(stderr, "Spawner memory warning{}: {} of {} bytes used\n",
+		   pressure ? " (pressure)" : "", usage, limit);
 
 	handler.OnCgroupPressure(repeat_counter);
 

@@ -233,7 +233,7 @@ private:
 		return IsUnderPressure(light_pressure_threshold);
 	}
 
-	void OnMemoryWarning(uint_least64_t memory_usage) noexcept;
+	void OnMemoryWarning(uint_least64_t memory_usage, bool pressure) noexcept;
 	void OnRepeatTimer() noexcept;
 	void MaybeCheckMemoryWarning() noexcept;
 	void OnRetryWaitingTimer() noexcept;
