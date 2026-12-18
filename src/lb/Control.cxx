@@ -79,12 +79,14 @@ LbControl::InvalidateTranslationCache(std::span<const std::byte> payload,
 	}
 
 #ifdef HAVE_LIBSYSTEMD
-	char address_buffer[256];
-	sd_journal_send("MESSAGE=control TCACHE_INVALIDATE %s", request.ToString().c_str(),
-			"REMOTE_ADDR=%s",
-			ToString(address_buffer, address, "?"),
-			"PRIORITY=%i", LOG_DEBUG,
-			nullptr);
+	if (CheckLogLevel(2)) {
+		char address_buffer[256];
+		sd_journal_send("MESSAGE=control TCACHE_INVALIDATE %s", request.ToString().c_str(),
+				"REMOTE_ADDR=%s",
+				ToString(address_buffer, address, "?"),
+				"PRIORITY=%i", LOG_DEBUG,
+				nullptr);
+	}
 #endif
 
 	if (request.site == nullptr && request.host == nullptr &&

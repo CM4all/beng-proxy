@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.8) unstable; urgency=low
 
+  * lb/control: log TCACHE_INVALIDATE only at log level 2
   * lb/translation: don't clear cache metrics on TCACHE_INVALIDATE
   * lb/translation: don't clear cache on unsupported TCACHE_INVALIDATE
     payload
