@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.9) unstable; urgency=low
 
+  * lb/translation: opptimize TCACHE_INVALIDATE
   * spawn: don't stall spawning below the memory pressure threshold
   * spawn: don't count the memory of new processes twice
   * spawn: ignore reclaimable page cache in the memory pressure throttle

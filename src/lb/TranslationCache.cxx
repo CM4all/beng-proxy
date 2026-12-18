@@ -9,7 +9,6 @@
 #include "translation/Response.hxx"
 #include "translation/Protocol.hxx"
 #include "stats/CacheStats.hxx"
-#include "util/StringSplit.hxx"
 
 #include <memory>
 
@@ -135,10 +134,13 @@ private:
 
 LbTranslationCache::Item::Item(const char *_key, const TranslateResponse &response) noexcept
 	:key(_key),
+	 host_length(key.find('|')),
 	 status(response.status),
 	 https_only(response.https_only),
 	 arch(response.arch)
 {
+	assert(host_length != key.npos);
+
 	if (response.redirect != nullptr)
 		redirect = response.redirect;
 
@@ -196,11 +198,8 @@ KeyVaryMatch(std::string_view item, const char *request) noexcept
 inline bool
 LbTranslationCache::Item::MatchKey(const TranslateRequest &request) const noexcept
 {
-	const auto [host, listener_tag] = Split(std::string_view{key}, '|');
-	assert(listener_tag.data() != nullptr);
-
-	return KeyVaryMatch(host, request.host) &&
-		KeyVaryMatch(listener_tag, request.listener_tag);
+	return KeyVaryMatch(GetHost(), request.host) &&
+		KeyVaryMatch(GetListenerTag(), request.listener_tag);
 }
 
 static bool

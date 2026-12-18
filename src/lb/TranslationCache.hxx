@@ -34,6 +34,12 @@ public:
 
 		std::string redirect, message, pool, canonical_host, site, analytics_id, generator;
 
+		/**
+		 * The length of the "host" part within #key, i.e. the
+		 * position of the pipe char.
+		 */
+		std::size_t host_length;
+
 		HttpStatus status = {};
 		uint16_t https_only = 0;
 
@@ -48,6 +54,14 @@ public:
 				redirect.length() + message.length() +
 				pool.length() + canonical_host.length() + site.length() +
 				analytics_id.length() + generator.length();
+		}
+
+		std::string_view GetHost() const noexcept {
+			return std::string_view{key}.substr(0, host_length);
+		}
+
+		std::string_view GetListenerTag() const noexcept {
+			return std::string_view{key}.substr(host_length + 1);
 		}
 
 		/**
