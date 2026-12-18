@@ -22,6 +22,7 @@ struct CacheStats;
 
 class LbTranslationCache final {
 	static constexpr std::size_t SITE_BUCKETS = 32 * 1024;
+	static constexpr std::size_t HOST_BUCKETS = 64 * 1024;
 	static constexpr std::size_t N_BUCKETS = 128 * 1024;
 
 	const LLogger logger;
@@ -30,6 +31,7 @@ public:
 	struct Item {
 		IntrusiveCacheHook cache_hook;
 		IntrusiveHashSetHook<IntrusiveHookMode::AUTO_UNLINK> per_site_hook;
+		IntrusiveHashSetHook<IntrusiveHookMode::AUTO_UNLINK> per_host_hook;
 
 		std::string key;
 
@@ -86,6 +88,15 @@ public:
 			}
 		};
 
+		struct GetHostValue {
+			[[gnu::pure]]
+			std::string_view operator()(const Item &item) const noexcept {
+				/* without the underscore prefix (only
+				   items with a host are in #per_host) */
+				return item.GetHost().substr(1);
+			}
+		};
+
 		struct SizeOf {
 			[[gnu::pure]]
 			std::size_t operator()(const Item &item) const noexcept {
@@ -133,6 +144,17 @@ private:
 						   std::hash<std::string_view>,
 						   std::equal_to<std::string_view>>,
 			 IntrusiveHashSetMemberHookTraits<&Item::per_site_hook>> per_site;
+
+	/**
+	 * This hash table maps each host name to the #Item instances
+	 * with that host in their key.  This is used to optimize
+	 * TCACHE_INVALIDATE with HOST.
+	 */
+	IntrusiveHashSet<Item, HOST_BUCKETS,
+			 IntrusiveHashSetOperators<Item, Item::GetHostValue,
+						   std::hash<std::string_view>,
+						   std::equal_to<std::string_view>>,
+			 IntrusiveHashSetMemberHookTraits<&Item::per_host_hook>> per_host;
 
 	using Cache =
 		IntrusiveCache<Item,

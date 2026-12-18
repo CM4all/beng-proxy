@@ -244,6 +244,13 @@ LbTranslationCache::Invalidate(const TranslationInvalidateRequest &request) noex
 		}, [this](Item *item){
 			cache.RemoveItem(*item);
 		});
+	else if (request.host != nullptr)
+		/* items without a host in their key cannot match */
+		per_host.remove_and_dispose_key_if(request.host, [&request](const Item &item){
+			return item.MatchKey(request) && MatchItem(item, request);
+		}, [this](Item *item){
+			cache.RemoveItem(*item);
+		});
 	else
 		cache.RemoveIf([&request](const Item &item){
 			return item.MatchKey(request) && MatchItem(item, request);
@@ -297,5 +304,7 @@ LbTranslationCache::Put(const IncomingHttpRequest &request,
 	auto *item = new Item(key, response);
 	if (!item->site.empty())
 		per_site.insert(*item);
+	if (!item->GetHost().empty())
+		per_host.insert(*item);
 	cache.Put(*item);
 }
