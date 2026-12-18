@@ -21,6 +21,7 @@ struct TranslateResponse;
 struct CacheStats;
 
 class LbTranslationCache final {
+	static constexpr std::size_t SITE_BUCKETS = 32 * 1024;
 	static constexpr std::size_t N_BUCKETS = 128 * 1024;
 
 	const LLogger logger;
@@ -127,7 +128,7 @@ private:
 	 * INVALIDATE=SITE response, to avoid traversing the whole
 	 * cache.
 	 */
-	IntrusiveHashSet<Item, N_BUCKETS,
+	IntrusiveHashSet<Item, SITE_BUCKETS,
 			 IntrusiveHashSetOperators<Item, Item::GetSite,
 						   std::hash<std::string_view>,
 						   std::equal_to<std::string_view>>,
