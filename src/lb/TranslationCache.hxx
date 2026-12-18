@@ -16,6 +16,7 @@ enum class Arch : uint_least8_t;
 enum class HttpStatus : uint_least16_t;
 struct IncomingHttpRequest;
 struct TranslationInvalidateRequest;
+struct TranslateRequest;
 struct TranslateResponse;
 struct CacheStats;
 
@@ -48,6 +49,13 @@ public:
 				pool.length() + canonical_host.length() + site.length() +
 				analytics_id.length() + generator.length();
 		}
+
+		/**
+		 * Match the key against VARY settings in a
+		 * #TranslateRequest (for #CONTROL_TCACHE_INVALIDATE).
+		 */
+		[[gnu::pure]]
+		bool MatchKey(const TranslateRequest &request) const noexcept;
 
 		struct GetKey {
 			[[gnu::pure]]
