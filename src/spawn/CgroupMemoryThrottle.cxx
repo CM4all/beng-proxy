@@ -52,6 +52,7 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 	 limit(_limit),
 	 light_pressure_threshold(CalculateLightPressureThreshold(limit)),
 	 heavy_pressure_threshold(CalculateHeavyPressureThreshold(limit)),
+	 cache_reserve(CalculateCacheReserve(limit)),
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnMemoryWarning)),
 	 repeat_timer(event_loop, BIND_THIS_METHOD(OnRepeatTimer)),
 	 next_spawn_service(_next_spawn_service),
@@ -69,7 +70,7 @@ CgroupMemoryThrottle::GetMemoryUsage() noexcept
 	uint_least64_t usage;
 
 	try {
-		usage = watch.GetMemoryUsage();
+		usage = watch.GetEffectiveMemoryUsage(cache_reserve);
 	} catch (...) {
 		PrintException(std::current_exception());
 		usage = 0;
@@ -107,13 +108,13 @@ CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) noexcept
 }
 
 inline void
-CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t usage) noexcept
+CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t) noexcept
 {
 	last_check = GetEventLoop().SteadyNow();
 
-	/* this value was just read from "memory.current" by
-	   #CgroupMemoryWatch; reuse it */
-	SetMemoryUsage(last_check, usage);
+	/* the value passed by #CgroupMemoryWatch includes
+	   reclaimable memory; don't use it */
+	const uint_least64_t usage = GetMemoryUsage();
 
 	if (limit > 0 && usage < light_pressure_threshold) {
 		/* false alarm - we're well below the configured

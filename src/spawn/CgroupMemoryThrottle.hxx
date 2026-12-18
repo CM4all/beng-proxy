@@ -12,7 +12,7 @@
 #include "util/ByteSizes.hxx"
 #include "util/IntrusiveList.hxx"
 
-#include <algorithm> // for std::max()
+#include <algorithm> // for std::min(), std::max()
 
 class CgroupPressureHandler;
 
@@ -33,6 +33,13 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 */
 	static constexpr uint_least64_t MAX_LIGHT_PRESSURE_CLEARANCE = 8_GiB;
 	static constexpr uint_least64_t MAX_HEAVY_PRESSURE_CLEARANCE = 2_GiB;
+
+	/**
+	 * The amount of reclaimable page cache which is still counted
+	 * as used is calculated as a percentage of the limit, but no
+	 * more than this; see CgroupMemoryWatch::GetEffectiveMemoryUsage().
+	 */
+	static constexpr uint_least64_t MAX_CACHE_RESERVE = 64_GiB;
 
 	/**
 	 * How long is a "memory.current" value reused before the file
@@ -74,13 +81,19 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 */
 	const uint_least64_t heavy_pressure_threshold;
 
+	/**
+	 * Reclaimable page cache up to this amount is counted as used,
+	 * to leave room for its working set.
+	 */
+	const uint_least64_t cache_reserve;
+
 	CgroupMemoryWatch watch;
 
 	/**
-	 * The most recently obtained "memory.current" value and the
-	 * time it expires.  Reading that file flushes the cgroup
-	 * statistics of the whole subtree which is expensive, and this
-	 * cache limits the rate of those reads.
+	 * The most recently obtained GetMemoryUsage() value and the
+	 * time it expires.  Reading the cgroup files flushes the
+	 * cgroup statistics of the whole subtree which is expensive,
+	 * and this cache limits the rate of those reads.
 	 */
 	uint_least64_t cached_memory_usage;
 	Event::TimePoint cached_memory_usage_expires;
@@ -167,6 +180,10 @@ private:
 		return threshold;
 	}
 
+	static constexpr uint_least64_t CalculateCacheReserve(uint_least64_t limit) noexcept {
+		return std::min(limit / 10, MAX_CACHE_RESERVE);
+	}
+
 	void SetMemoryUsage(Event::TimePoint now, uint_least64_t usage) noexcept {
 		cached_memory_usage = usage;
 		cached_memory_usage_expires = now + MEMORY_USAGE_CACHE_AGE;
@@ -174,8 +191,8 @@ private:
 
 	/**
 	 * A non-throwing and caching wrapper for
-	 * CgroupMemoryWatch::GetMemoryUsage().  Errors are logged to
-	 * #stderr (returning 0).
+	 * CgroupMemoryWatch::GetEffectiveMemoryUsage().  Errors are
+	 * logged to #stderr (returning 0).
 	 */
 	uint_least64_t GetMemoryUsage() noexcept;
 
