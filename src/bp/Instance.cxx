@@ -90,7 +90,8 @@ BpInstance::BpInstance(BpConfig &&_config,
 									 spawner.cgroup,
 									 *spawn,
 									 *this,
-									 GetMemoryLimit(config.spawn.systemd_scope_properties))
+									 GetMemoryLimit(config.spawn.systemd_scope_properties),
+									 std::move(spawner.reclaim))
 				: nullptr),
 	 spawn_service(cgroup_memory_throttle ? static_cast<SpawnService *>(cgroup_memory_throttle.get()) : spawn.get()),
 #else

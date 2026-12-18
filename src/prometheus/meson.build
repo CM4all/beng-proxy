@@ -4,6 +4,7 @@ prometheus = static_library(
   'HttpStats.cxx',
   'SpawnStats.cxx',
   'CgroupPressureStats.cxx',
+  'MemoryReclaimStats.cxx',
   'StockStats.cxx',
   include_directories: inc,
   dependencies: [

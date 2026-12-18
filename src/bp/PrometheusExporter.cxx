@@ -29,6 +29,7 @@
 #ifdef HAVE_LIBSYSTEMD
 #include "spawn/CgroupMemoryThrottle.hxx"
 #include "prometheus/CgroupPressureStats.hxx"
+#include "prometheus/MemoryReclaimStats.hxx"
 #endif
 
 using std::string_view_literals::operator""sv;
@@ -112,8 +113,10 @@ BpPrometheusExporter::HandleHttpRequest(IncomingHttpRequest &request,
 #endif
 
 #ifdef HAVE_LIBSYSTEMD
-	if (instance.cgroup_memory_throttle)
+	if (instance.cgroup_memory_throttle) {
 		Prometheus::Write(buffer, "memory"sv, instance.cgroup_memory_throttle->GetStats());
+		Prometheus::Write(buffer, instance.cgroup_memory_throttle->GetReclaimStats());
+	}
 #endif // HAVE_LIBSYSTEMD
 
 	HttpHeaders headers;

@@ -274,6 +274,7 @@ Configures the process spawner. Example::
      MemoryHigh "12 GB"
      MemoryMax "16 GB"
      IOWeight "50"
+     proactive_memory_reclaim yes
    }
 
 - ``default_user``: a user name which is used if the translation
@@ -327,6 +328,11 @@ Configures the process spawner. Example::
 
 - ``IOWeight``: IO weight for all spawned processes combined
   (:math:`1..10000`).  :program:`systemd`'s default is 100.
+
+- ``proactive_memory_reclaim``: ``yes`` lets a helper process
+  reclaim page cache proactively (via ``memory.reclaim``) when the
+  memory limit is reached, so child processes do not have to do it
+  when they allocate memory.
 
 Memory limits are in bytes and may be postfixed with ``kB``, ``MB``,
 ``GB`` or ``TB``.  Percent values are relative to total physical

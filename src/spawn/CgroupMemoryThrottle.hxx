@@ -5,10 +5,12 @@
 #pragma once
 
 #include "stats/CgroupPressureStats.hxx"
+#include "stats/MemoryReclaimStats.hxx"
 #include "spawn/CgroupMemoryWatch.hxx"
 #include "spawn/Interface.hxx"
 #include "event/CoarseTimerEvent.hxx"
 #include "event/FineTimerEvent.hxx"
+#include "event/SocketEvent.hxx"
 #include "util/ByteSizes.hxx"
 #include "util/IntrusiveList.hxx"
 
@@ -40,6 +42,13 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 * more than this; see CgroupMemoryWatch::GetEffectiveMemoryUsage().
 	 */
 	static constexpr uint_least64_t MAX_CACHE_RESERVE = 64_GiB;
+
+	/**
+	 * When the limit is reached, reclaim page cache proactively
+	 * to get this far below it, so child processes don't need to
+	 * reclaim memory when they allocate.
+	 */
+	static constexpr uint_least64_t RECLAIM_HEADROOM = 1_GiB;
 
 	/**
 	 * How long is a "memory.current" value reused before the file
@@ -88,6 +97,24 @@ class CgroupMemoryThrottle final : public SpawnService {
 	const uint_least64_t cache_reserve;
 
 	CgroupMemoryWatch watch;
+
+	/**
+	 * Connection to the spawner's "reclaim" process (see
+	 * LaunchSpawnServerResult::reclaim); undefined if not
+	 * available.
+	 */
+	SocketEvent reclaim_socket;
+
+	/**
+	 * When was the current request sent to #reclaim_socket?  Zero
+	 * if we're not waiting for a response.
+	 */
+	Event::TimePoint reclaim_start{};
+
+	/**
+	 * The number of bytes requested from #reclaim_socket.
+	 */
+	uint_least64_t reclaim_amount;
 
 	/**
 	 * The most recently obtained GetMemoryUsage() value and the
@@ -147,13 +174,18 @@ class CgroupMemoryThrottle final : public SpawnService {
 	unsigned repeat_counter = 0;
 
 	CgroupPressureStats stats;
+	MemoryReclaimStats reclaim_stats;
 
 public:
+	/**
+	 * @param _reclaim_socket see LaunchSpawnServerResult::reclaim
+	 */
 	CgroupMemoryThrottle(EventLoop &event_loop,
 			     FileDescriptor group_fd,
 			     SpawnService &_next_spawn_service,
 			     CgroupPressureHandler &_handler,
-			     uint_least64_t _limit);
+			     uint_least64_t _limit,
+			     UniqueSocketDescriptor &&_reclaim_socket);
 
 	~CgroupMemoryThrottle() noexcept;
 
@@ -163,6 +195,10 @@ public:
 
 	const auto &GetStats() const noexcept {
 		return stats;
+	}
+
+	const auto &GetReclaimStats() const noexcept {
+		return reclaim_stats;
 	}
 
 private:
@@ -232,6 +268,16 @@ private:
 	uint_least64_t IsUnderLightPressure() noexcept {
 		return IsUnderPressure(light_pressure_threshold);
 	}
+
+	bool IsReclaimBusy() const noexcept {
+		return reclaim_start != Event::TimePoint{};
+	}
+
+	/**
+	 * @param raw_usage the "memory.current" value
+	 */
+	void MaybeReclaim(uint_least64_t raw_usage) noexcept;
+	void OnReclaimSocketReady(unsigned events) noexcept;
 
 	void OnMemoryWarning(uint_least64_t memory_usage, bool pressure) noexcept;
 	void OnRepeatTimer() noexcept;

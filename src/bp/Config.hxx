@@ -136,6 +136,7 @@ struct BpConfig {
 		spawn.systemd_scope = "bp-spawn.scope";
 		spawn.systemd_scope_description = "The cm4all-beng-proxy child process spawner";
 		spawn.systemd_slice = "system-cm4all.slice";
+		spawn.reclaim_allowed = true;
 #endif
 	}
 

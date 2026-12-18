@@ -6,8 +6,11 @@
 #include "CgroupPressureHandler.hxx"
 #include "spawn/ProcessHandle.hxx"
 #include "event/Loop.hxx"
+#include "net/SocketError.hxx"
+#include "net/UniqueSocketDescriptor.hxx"
 #include "util/Cancellable.hxx"
 #include "util/PrintException.hxx"
+#include "util/SpanCast.hxx"
 
 #include <fmt/core.h>
 
@@ -47,18 +50,29 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 					   FileDescriptor group_fd,
 					   SpawnService &_next_spawn_service,
 					   CgroupPressureHandler &_handler,
-					   uint_least64_t _limit)
+					   uint_least64_t _limit,
+					   UniqueSocketDescriptor &&_reclaim_socket)
 	:handler(_handler),
 	 limit(_limit),
 	 light_pressure_threshold(CalculateLightPressureThreshold(limit)),
 	 heavy_pressure_threshold(CalculateHeavyPressureThreshold(limit)),
 	 cache_reserve(CalculateCacheReserve(limit)),
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnMemoryWarning)),
+	 reclaim_socket(event_loop, BIND_THIS_METHOD(OnReclaimSocketReady)),
 	 repeat_timer(event_loop, BIND_THIS_METHOD(OnRepeatTimer)),
 	 next_spawn_service(_next_spawn_service),
-	 retry_waiting_timer(event_loop, BIND_THIS_METHOD(OnRetryWaitingTimer)) {}
+	 retry_waiting_timer(event_loop, BIND_THIS_METHOD(OnRetryWaitingTimer))
+{
+	if (limit > RECLAIM_HEADROOM && _reclaim_socket.IsDefined()) {
+		reclaim_socket.Open(_reclaim_socket.Release());
+		reclaim_socket.ScheduleRead();
+	}
+}
 
-CgroupMemoryThrottle::~CgroupMemoryThrottle() noexcept = default;
+CgroupMemoryThrottle::~CgroupMemoryThrottle() noexcept
+{
+	reclaim_socket.Close();
+}
 
 inline uint_least64_t
 CgroupMemoryThrottle::GetMemoryUsage() noexcept
@@ -108,9 +122,83 @@ CgroupMemoryThrottle::IsUnderPressure(uint_least64_t threshold) noexcept
 }
 
 inline void
-CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t, bool pressure) noexcept
+CgroupMemoryThrottle::MaybeReclaim(uint_least64_t raw_usage) noexcept
+{
+	if (!reclaim_socket.IsDefined() || IsReclaimBusy() ||
+	    /* CgroupMemoryWatch failed to read "memory.current" */
+	    raw_usage == UINT64_MAX)
+		return;
+
+	const uint_least64_t target = limit - RECLAIM_HEADROOM;
+	const uint_least64_t usage = GetMemoryUsage();
+	if (raw_usage <= target || raw_usage <= usage)
+		return;
+
+	/* the difference between the two is the page cache above
+	   #cache_reserve; don't reclaim more than that */
+	const uint_least64_t amount = std::min(raw_usage - target,
+					       raw_usage - usage);
+
+	if (reclaim_socket.GetSocket().WriteNoWait(ReferenceAsBytes(amount)) < 0) {
+		fmt::print(stderr, "Failed to send to the reclaim process: {}\n",
+			   (const char *)SocketErrorMessage{});
+		reclaim_socket.Close();
+		return;
+	}
+
+	reclaim_start = GetEventLoop().SteadyNow();
+	reclaim_amount = amount;
+}
+
+inline void
+CgroupMemoryThrottle::OnReclaimSocketReady(unsigned) noexcept
+{
+	int error;
+	if (reclaim_socket.GetSocket().ReadNoWait(ReferenceAsWritableBytes(error)) != sizeof(error)) {
+		fmt::print(stderr, "Reclaim process has exited\n");
+		reclaim_socket.Close();
+		return;
+	}
+
+	if (error != 0 &&
+	    /* EAGAIN means less than the requested amount could be
+	       reclaimed */
+	    error != EAGAIN)
+		fmt::print(stderr, "Failed to write memory.reclaim: {}\n",
+			   strerror(error));
+
+	if (IsReclaimBusy()) {
+		++reclaim_stats.n_reclaims;
+		reclaim_stats.total_reclaim_duration += GetEventLoop().SteadyNow() - reclaim_start;
+
+		/* on EAGAIN, the kernel doesn't tell how much was
+		   reclaimed */
+		if (error == 0)
+			reclaim_stats.total_reclaimed_bytes += reclaim_amount;
+		else if (error == EAGAIN)
+			++reclaim_stats.n_unsuccessful_reclaims;
+	}
+
+	reclaim_start = {};
+
+	if (error == 0) {
+		/* continue if the headroom was used up meanwhile;
+		   not on EAGAIN, which would retry in vain */
+		try {
+			MaybeReclaim(watch.GetMemoryUsage());
+		} catch (...) {
+			PrintException(std::current_exception());
+		}
+	}
+}
+
+inline void
+CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t raw_usage, bool pressure) noexcept
 {
 	last_check = GetEventLoop().SteadyNow();
+
+	if (!pressure)
+		MaybeReclaim(raw_usage);
 
 	/* the value passed by #CgroupMemoryWatch includes
 	   reclaimable memory; don't use it */
