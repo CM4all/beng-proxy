@@ -12,6 +12,8 @@
 #include "util/ByteSizes.hxx"
 #include "util/IntrusiveList.hxx"
 
+#include <algorithm> // for std::max()
+
 class CgroupPressureHandler;
 
 /**
@@ -85,11 +87,16 @@ class CgroupMemoryThrottle final : public SpawnService {
 
 	/**
 	 * The total assumed memory usage of child processes which were
-	 * spawned recently and are not (fully) accounted for in
-	 * "memory.current" yet; see #SPAWN_RESERVE_SIZE.  It is added
-	 * to the measured memory usage by IsUnderPressure().
+	 * spawned recently; see #SPAWN_RESERVE_SIZE.  Usage is
+	 * expected to rise by this amount above
+	 * #spawn_reserve_base; see GetProjectedMemoryUsage().
 	 */
 	uint_least64_t spawn_reserve = 0;
+
+	/**
+	 * The measured memory usage when a process was last spawned.
+	 */
+	uint_least64_t spawn_reserve_base = 0;
 
 	/**
 	 * When was #spawn_reserve last decayed?
@@ -178,19 +185,25 @@ private:
 	uint_least64_t GetSpawnReserve() noexcept;
 
 	void AddSpawnReserve() noexcept {
-		spawn_reserve = GetSpawnReserve() + SPAWN_RESERVE_SIZE;
+		const uint_least64_t usage = GetMemoryUsage();
+		spawn_reserve = GetProjectedMemoryUsage() - usage + SPAWN_RESERVE_SIZE;
+		spawn_reserve_base = usage;
 	}
 
 	/**
-	 * Like GetMemoryUsage(), but adds the memory which child
-	 * processes spawned recently are expected to occupy.
+	 * Like GetMemoryUsage(), but accounts for the memory which
+	 * child processes spawned recently are expected to occupy.
+	 * The growth of "memory.current" cannot be attributed to
+	 * them, so the reserve is a floor and not added on top of
+	 * measured growth.
 	 *
 	 * This is only for deciding whether to spawn more processes.
 	 * The decision to stop processes is made on measured memory
 	 * only.
 	 */
 	uint_least64_t GetProjectedMemoryUsage() noexcept {
-		return GetMemoryUsage() + GetSpawnReserve();
+		return std::max(GetMemoryUsage(),
+				spawn_reserve_base + GetSpawnReserve());
 	}
 
 	/**
