@@ -230,7 +230,7 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		// all waiters were canceled
 		return;
 
-	if (GetProjectedMemoryUsage() >= light_pressure_threshold) {
+	if (GetMemoryUsage() >= light_pressure_threshold) {
 		/* still under pressure - try again later; we wait for
 		   the "light" threshold so we don't resume spawning
 		   while the handler is still shutting down processes,
@@ -241,6 +241,13 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		   sure the handler keeps freeing memory meanwhile */
 		repeat_timer.ScheduleEarlier(std::chrono::seconds{2});
 
+		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
+		return;
+	}
+
+	if (GetProjectedMemoryUsage() >= heavy_pressure_threshold) {
+		/* processes spawned recently are not accounted for
+		   yet; wait for the measurement to catch up */
 		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
 		return;
 	}

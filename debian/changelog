@@ -1,6 +1,6 @@
 cm4all-beng-proxy (22.9) unstable; urgency=low
 
-  * 
+  * spawn: don't stall spawning below the memory pressure threshold
 
  --   
 
