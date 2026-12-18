@@ -4,6 +4,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * spawn: don't count the memory of new processes twice
   * spawn: ignore reclaimable page cache in the memory pressure throttle
   * spawn: act on memory pressure stalls regardless of the memory usage
+  * spawn: don't discard twice on bursts of memory notifications
 
  --   
 

@@ -123,6 +123,10 @@ CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t, bool pressure) noexcept
 		return;
 	}
 
+	if (repeat_timer.IsPending())
+		/* OnRepeatTimer() will take care of this */
+		return;
+
 	fmt::print(stderr, "Spawner memory warning{}: {} of {} bytes used\n",
 		   pressure ? " (pressure)" : "", usage, limit);
 
