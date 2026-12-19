@@ -4,6 +4,7 @@
 
 #include "pipe_filter.hxx"
 #include "http/CommonHeaders.hxx"
+#include "http/ETag.hxx"
 #include "http/ResponseHandler.hxx"
 #include "stopwatch.hxx"
 #include "istream_stopwatch.hxx"
@@ -25,11 +26,11 @@ append_etag(AllocatorPtr alloc, const char *in, const char *suffix)
 {
 	size_t length;
 
-	if (*in != '"')
+	if (*(IsWeakETag(in) ? in + 2 : in) != '"')
 		/* simple concatenation */
 		return alloc.Concat(in, suffix);
 
-	length = strlen(in + 1);
+	length = strlen(in) - 1;
 	if (in[length] != '"')
 		return alloc.Concat(in, suffix);
 
