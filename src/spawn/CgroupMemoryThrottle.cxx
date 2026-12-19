@@ -84,7 +84,7 @@ CgroupMemoryThrottle::GetMemoryUsage() noexcept
 	uint_least64_t usage;
 
 	try {
-		usage = watch.GetEffectiveMemoryUsage(cache_reserve);
+		usage = watch.GetEffectiveMemoryUsage(cache_reserve).usage;
 	} catch (...) {
 		PrintException(std::current_exception());
 		usage = 0;
