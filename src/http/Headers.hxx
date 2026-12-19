@@ -95,6 +95,14 @@ public:
 	}
 
 	/**
+	 * Add a header to the #StringMap.
+	 */
+	void AddToMap(AllocatorPtr alloc, StringMapKey key,
+		      const char *value) noexcept {
+		map.Add(alloc, key, value);
+	}
+
+	/**
 	 * Attempt to look up a header; if it is not found in the
 	 * #map, the first part of #buffer is parsed, which may not
 	 * find the header if it happens to be (partly) in a secondary

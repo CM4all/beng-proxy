@@ -335,7 +335,7 @@ Request::EmulateModAuthEasy(const FileAddress &address,
 
 	HttpHeaders headers;
 	GrowingBuffer &headers2 = headers.GetBuffer();
-	file_response_headers(headers2,
+	file_response_headers(headers, pool,
 			      instance.event_loop.GetSystemClockCache(),
 			      GetFileContentType(address),
 			      st,

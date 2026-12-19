@@ -55,26 +55,27 @@ CheckETagList(const char *list,
 }
 
 static void
-MakeETag(GrowingBuffer &headers, const struct statx &st) noexcept
+MakeETag(HttpHeaders &headers, AllocatorPtr alloc,
+	 const struct statx &st) noexcept
 {
 	char buffer[512];
 	GetAnyETag(buffer, st);
 
-	header_write(headers, "etag", buffer);
+	headers.AddToMap(alloc, etag_header, alloc.Dup(buffer));
 }
 
 static void
-file_cache_headers(GrowingBuffer &headers,
+file_cache_headers(HttpHeaders &headers, AllocatorPtr alloc,
 		   const ClockCache<std::chrono::system_clock> &system_clock,
 		   const struct statx &st,
 		   std::chrono::seconds max_age) noexcept
 {
-	header_write(headers, "last-modified"sv, std::chrono::system_clock::from_time_t(st.stx_mtime.tv_sec));
+	header_write(headers.GetBuffer(), "last-modified"sv, std::chrono::system_clock::from_time_t(st.stx_mtime.tv_sec));
 
-	MakeETag(headers, st);
+	MakeETag(headers, alloc, st);
 
 	if (max_age > std::chrono::seconds::zero())
-		generate_expires(headers, system_clock.now(), max_age);
+		generate_expires(headers.GetBuffer(), system_clock.now(), max_age);
 }
 
 /**
@@ -103,13 +104,12 @@ DispatchNotModified(Request &request2, const TranslateResponse &tr,
 		    const struct statx &st) noexcept
 {
 	HttpHeaders headers;
-	auto &headers2 = headers.GetBuffer();
 
-	file_cache_headers(headers2,
+	file_cache_headers(headers, request2.pool,
 			   request2.instance.event_loop.GetSystemClockCache(),
 			   st, tr.GetExpiresRelative(request2.HasQueryString()));
 
-	write_translation_vary_header(headers2, tr);
+	write_translation_vary_header(headers.GetBuffer(), tr);
 
 	request2.DispatchError(HttpStatus::NOT_MODIFIED,
 			       std::move(headers), nullptr);
@@ -185,7 +185,7 @@ Request::EvaluateFileRequest(const struct statx &st,
 }
 
 void
-file_response_headers(GrowingBuffer &headers,
+file_response_headers(HttpHeaders &headers, AllocatorPtr alloc,
 		      const ClockCache<std::chrono::system_clock> &system_clock,
 		      const char *content_type,
 		      const struct statx &st,
@@ -198,8 +198,8 @@ file_response_headers(GrowingBuffer &headers,
 #endif
 
 	if (!processor_first)
-		file_cache_headers(headers, system_clock,
+		file_cache_headers(headers, alloc, system_clock,
 				   st, expires_relative);
 
-	header_write(headers, "content-type", content_type);
+	header_write(headers.GetBuffer(), "content-type", content_type);
 }

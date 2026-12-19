@@ -144,7 +144,7 @@ Request::DispatchFile(const char *path, FileDescriptor fd,
 
 	HttpHeaders headers;
 	GrowingBuffer &headers2 = headers.GetBuffer();
-	file_response_headers(headers2,
+	file_response_headers(headers, pool,
 			      instance.event_loop.GetSystemClockCache(),
 			      content_type,
 			      st,
@@ -231,7 +231,7 @@ Request::DispatchCompressedFile(const char *path,
 
 	HttpHeaders headers;
 	GrowingBuffer &headers2 = headers.GetBuffer();
-	file_response_headers(headers2,
+	file_response_headers(headers, pool,
 			      instance.event_loop.GetSystemClockCache(),
 			      GetFileContentType(address),
 			      st,
