@@ -198,6 +198,9 @@ MaybeAutoCompress(EncodingCache *cache, AllocatorPtr alloc,
 
 	MaybeCacheEncoded(cache, alloc, resource_tag, encoding,
 			  response_headers, response_body);
+
+	/* the compressed body is a different representation */
+	response_headers.WeakenETag(alloc);
 	return true;
 }
 
