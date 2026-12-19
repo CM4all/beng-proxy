@@ -660,8 +660,8 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 				   here would check a different
 				   string */
 				_response.reset();
-				LogDispatchError(HttpStatus::BAD_REQUEST,
-						 "Non-canonical URI", 1);
+				DispatchError(HttpStatus::BAD_REQUEST,
+					      "Non-canonical URI");
 				return;
 			}
 		}
@@ -682,8 +682,8 @@ Request::RepeatTranslation(UniquePoolPtr<TranslateResponse> _response) noexcept
 		    normalized != uri &&
 		    FindLayoutItem(*response.layout_items, normalized) != layout_item) {
 			_response.reset();
-			LogDispatchError(HttpStatus::BAD_REQUEST,
-					 "Ambiguous URI", 1);
+			DispatchError(HttpStatus::BAD_REQUEST,
+				      "Ambiguous URI");
 			return;
 		}
 
