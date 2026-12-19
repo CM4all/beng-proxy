@@ -686,3 +686,33 @@ TEST(HttpCache, ConditionalStale)
 	r.request_headers = "if-none-match: \"abc\"\n";
 	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::NOT_MODIFIED);
 }
+
+/**
+ * A "304" with a weak ETag renews a stored document whose ETag
+ * matches weakly (RFC 9111 4.3.4).
+ */
+TEST(HttpCache, NotModifiedWeakETag)
+{
+	Instance instance;
+
+	static constexpr Request stale{
+		.uri = "/not-modified-weak-etag",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"etag: \"abc\"\n"
+		"cache-control: max-age=0\n",
+		.response_body = "foo",
+	};
+
+	run_cache_test(instance, stale, false);
+
+	static constexpr Request not_modified{
+		.uri = stale.uri,
+		.status = HttpStatus::NOT_MODIFIED,
+		.response_headers = "date: " DATE "\n"
+		"etag: W/\"abc\"\n",
+	};
+
+	EXPECT_EQ(run_status_test(instance, not_modified, false),
+		  HttpStatus::OK);
+}
