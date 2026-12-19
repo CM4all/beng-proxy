@@ -10,6 +10,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * spawn: reclaim page cache proactively
   * thread: rename the worker thread
   * http_cache: accept "304" with a weak ETag matching the stored one
+  * http_cache: use strong/weak ETag comparison for If-Match/If-None-Match
 
  --   
 

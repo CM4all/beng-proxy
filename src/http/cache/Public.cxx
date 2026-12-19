@@ -16,7 +16,6 @@
 #include "http/CommonHeaders.hxx"
 #include "http/Date.hxx"
 #include "http/ETag.hxx"
-#include "http/List.hxx"
 #include "http/Method.hxx"
 #include "http/PDigestHeader.hxx"
 #include "istream/Length.hxx"
@@ -977,7 +976,8 @@ HttpCache::Miss(struct pool &caller_pool,
 
 [[gnu::pure]]
 static bool
-CheckETagList(const char *list, const StringMap &response_headers) noexcept
+CheckETagList(const char *list, const StringMap &response_headers,
+	      bool weak) noexcept
 {
 	assert(list != nullptr);
 
@@ -985,7 +985,7 @@ CheckETagList(const char *list, const StringMap &response_headers) noexcept
 		return true;
 
 	const char *etag = response_headers.Get(etag_header);
-	return etag != nullptr && http_list_contains(list, etag);
+	return etag != nullptr && ETagListContains(list, etag, weak);
 }
 
 static void
@@ -1005,14 +1005,14 @@ CheckCacheRequest(struct pool &pool, const HttpCacheRequestInfo &info,
 	bool ignore_if_modified_since = false;
 
 	if (info.if_match != nullptr &&
-	    !CheckETagList(info.if_match, document.response_headers)) {
+	    !CheckETagList(info.if_match, document.response_headers, false)) {
 		handler.InvokeResponse(HttpStatus::PRECONDITION_FAILED,
 				       {}, UnusedIstreamPtr());
 		return false;
 	}
 
 	if (info.if_none_match != nullptr) {
-		if (CheckETagList(info.if_none_match, document.response_headers)) {
+		if (CheckETagList(info.if_none_match, document.response_headers, true)) {
 			DispatchNotModified(pool, document, handler);
 			return false;
 		}
