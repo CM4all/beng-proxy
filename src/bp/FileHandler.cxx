@@ -239,6 +239,9 @@ Request::DispatchCompressedFile(const char *path,
 			      IsProcessorFirst());
 	write_translation_vary_header(headers2, tr);
 
+	/* the compressed file is a different representation */
+	headers.WeakenETag(pool);
+
 	headers.contains_content_encoding = true;
 	header_write(headers2, "content-encoding", encoding);
 	header_write(headers2, "vary", "accept-encoding");
