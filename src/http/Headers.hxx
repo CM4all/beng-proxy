@@ -5,6 +5,7 @@
 #pragma once
 
 #include "CommonHeaders.hxx"
+#include "http/ETag.hxx"
 #include "HeaderParser.hxx"
 #include "HeaderWriter.hxx"
 #include "memory/GrowingBuffer.hxx"
@@ -100,6 +101,18 @@ public:
 	void AddToMap(AllocatorPtr alloc, StringMapKey key,
 		      const char *value) noexcept {
 		map.Add(alloc, key, value);
+	}
+
+	/**
+	 * Make the "ETag" header weak because this representation is
+	 * not byte-identical to the one the ETag was generated for
+	 * (e.g. because it is being compressed).  Only the #StringMap
+	 * is considered.
+	 */
+	void WeakenETag(AllocatorPtr alloc) noexcept {
+		if (const char *etag = map.Get(etag_header);
+		    etag != nullptr && !IsWeakETag(etag))
+			map.SecureSet(alloc, etag_header, alloc.Concat("W/", etag));
 	}
 
 	/**
