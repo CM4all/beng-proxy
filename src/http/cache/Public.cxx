@@ -15,6 +15,7 @@
 #include "stats/CacheStats.hxx"
 #include "http/CommonHeaders.hxx"
 #include "http/Date.hxx"
+#include "http/ETag.hxx"
 #include "http/List.hxx"
 #include "http/Method.hxx"
 #include "http/PDigestHeader.hxx"
@@ -618,7 +619,7 @@ HttpCacheRequest::OnHttpResponse(HttpStatus status, StringMap &&_headers,
 
 		if (const char *etag = _headers.Get(etag_header);
 		    etag != nullptr && document->info.etag != nullptr &&
-		    !StringIsEqual(etag, document->info.etag)) {
+		    !ETagSelects(etag, document->info.etag)) {
 			/* this "304" does not refer to the
 			   representation we have cached (we sent only
 			   our own validators, see

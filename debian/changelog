@@ -9,6 +9,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * spawn: don't discard twice on bursts of memory notifications
   * spawn: reclaim page cache proactively
   * thread: rename the worker thread
+  * http_cache: accept "304" with a weak ETag matching the stored one
 
  --   
 
