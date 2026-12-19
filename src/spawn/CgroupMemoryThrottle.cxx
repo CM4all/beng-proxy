@@ -56,7 +56,12 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 	 limit(_limit),
 	 light_pressure_threshold(CalculateLightPressureThreshold(limit)),
 	 heavy_pressure_threshold(CalculateHeavyPressureThreshold(limit)),
-	 cache_reserve(CalculateCacheReserve(limit)),
+	 max_cache_reserve(CalculateCacheReserve(limit)),
+	 min_cache_reserve(std::min(limit / 100, max_cache_reserve)),
+	 /* start conservatively, before we know the refault
+	    rate */
+	 cache_reserve(max_cache_reserve),
+	 cache_reserve_time(event_loop.SteadyNow()),
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnMemoryWarning)),
 	 reclaim_socket(event_loop, BIND_THIS_METHOD(OnReclaimSocketReady)),
 	 repeat_timer(event_loop, BIND_THIS_METHOD(OnRepeatTimer)),
@@ -84,7 +89,9 @@ CgroupMemoryThrottle::GetMemoryUsage() noexcept
 	uint_least64_t usage;
 
 	try {
-		usage = watch.GetEffectiveMemoryUsage(cache_reserve).usage;
+		const auto e = watch.GetEffectiveMemoryUsage(cache_reserve);
+		usage = e.usage;
+		UpdateCacheReserve(now, e.refault_file);
 	} catch (...) {
 		PrintException(std::current_exception());
 		usage = 0;
@@ -92,6 +99,31 @@ CgroupMemoryThrottle::GetMemoryUsage() noexcept
 
 	SetMemoryUsage(now, usage);
 	return usage;
+}
+
+inline void
+CgroupMemoryThrottle::UpdateCacheReserve(Event::TimePoint now,
+					 uint_least64_t refault_file) noexcept
+{
+	/* milliseconds to avoid overflows in the multiplications
+	   below */
+	constexpr auto decay = std::chrono::duration_cast<std::chrono::milliseconds>(CACHE_RESERVE_DECAY);
+
+	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - cache_reserve_time);
+	cache_reserve_time = now;
+
+	const uint_least64_t refaulted = refault_file - last_refault_file;
+	last_refault_file = refault_file;
+
+	if (elapsed >= decay)
+		/* after a long pause, use the average refault
+		   rate */
+		cache_reserve = refaulted / elapsed.count() * decay.count();
+	else
+		cache_reserve += refaulted - cache_reserve * elapsed.count() / decay.count();
+
+	cache_reserve = std::clamp(cache_reserve,
+				   min_cache_reserve, max_cache_reserve);
 }
 
 uint_least64_t

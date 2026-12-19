@@ -31,4 +31,10 @@ struct MemoryReclaimStats {
 	 * The total number of bytes reclaimed proactively.
 	 */
 	uint_least64_t total_reclaimed_bytes = 0;
+
+	/**
+	 * The current page cache reserve [bytes]; see
+	 * CgroupMemoryThrottle::cache_reserve.
+	 */
+	uint_least64_t cache_reserve = 0;
 };

@@ -37,11 +37,17 @@ class CgroupMemoryThrottle final : public SpawnService {
 	static constexpr uint_least64_t MAX_HEAVY_PRESSURE_CLEARANCE = 2_GiB;
 
 	/**
-	 * The amount of reclaimable page cache which is still counted
-	 * as used is calculated as a percentage of the limit, but no
-	 * more than this; see CgroupMemoryWatch::GetEffectiveMemoryUsage().
+	 * The upper bound of #cache_reserve is calculated as a
+	 * percentage of the limit, but no more than this.
 	 */
 	static constexpr uint_least64_t MAX_CACHE_RESERVE = 64_GiB;
+
+	/**
+	 * The time constant for the decay of #cache_reserve.  In the
+	 * steady state, the reserve equals the amount of page cache
+	 * refaulted in this period.
+	 */
+	static constexpr Event::Duration CACHE_RESERVE_DECAY = std::chrono::minutes{10};
 
 	/**
 	 * When the limit is reached, reclaim page cache proactively
@@ -91,10 +97,32 @@ class CgroupMemoryThrottle final : public SpawnService {
 	const uint_least64_t heavy_pressure_threshold;
 
 	/**
-	 * Reclaimable page cache up to this amount is counted as used,
-	 * to leave room for its working set.
+	 * The upper bound of #cache_reserve.
 	 */
-	const uint_least64_t cache_reserve;
+	const uint_least64_t max_cache_reserve;
+
+	/**
+	 * The lower bound of #cache_reserve (1% of the limit).  The
+	 * refault rate misses some of the cost of reclaiming, e.g.
+	 * dentries/inodes, and refaults of files whose inodes have
+	 * been reclaimed.
+	 */
+	const uint_least64_t min_cache_reserve;
+
+	/**
+	 * Reclaimable page cache up to this amount is counted as used,
+	 * to leave room for its working set (see
+	 * CgroupMemoryWatch::GetEffectiveMemoryUsage()).  It follows
+	 * the refault rate; see UpdateCacheReserve().
+	 */
+	uint_least64_t cache_reserve;
+
+	/**
+	 * The "workingset_refault_file" value [bytes] and the time
+	 * of the last UpdateCacheReserve() call.
+	 */
+	uint_least64_t last_refault_file = 0;
+	Event::TimePoint cache_reserve_time;
 
 	CgroupMemoryWatch watch;
 
@@ -197,8 +225,10 @@ public:
 		return stats;
 	}
 
-	const auto &GetReclaimStats() const noexcept {
-		return reclaim_stats;
+	MemoryReclaimStats GetReclaimStats() const noexcept {
+		auto result = reclaim_stats;
+		result.cache_reserve = cache_reserve;
+		return result;
 	}
 
 private:
@@ -231,6 +261,13 @@ private:
 	 * logged to #stderr (returning 0).
 	 */
 	uint_least64_t GetMemoryUsage() noexcept;
+
+	/**
+	 * Apply the decay to #cache_reserve and add the page cache
+	 * refaulted since the last call.
+	 */
+	void UpdateCacheReserve(Event::TimePoint now,
+				uint_least64_t refault_file) noexcept;
 
 	/**
 	 * Apply the decay to #spawn_reserve and return its new value.

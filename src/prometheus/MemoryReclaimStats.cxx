@@ -27,15 +27,20 @@ Write(GrowingBuffer &buffer, const MemoryReclaimStats &stats) noexcept
 # HELP beng_proxy_memory_reclaimed_bytes Total number of bytes reclaimed proactively
 # TYPE beng_proxy_memory_reclaimed_bytes counter
 
+# HELP beng_proxy_memory_cache_reserve Amount of reclaimable page cache which is counted as used
+# TYPE beng_proxy_memory_cache_reserve gauge
+
 beng_proxy_memory_reclaims {}
 beng_proxy_memory_unsuccessful_reclaims {}
 beng_proxy_memory_reclaim_duration {:e}
 beng_proxy_memory_reclaimed_bytes {}
+beng_proxy_memory_cache_reserve {}
 )"sv,
 		   stats.n_reclaims,
 		   stats.n_unsuccessful_reclaims,
 		   ToFloatSeconds(stats.total_reclaim_duration),
-		   stats.total_reclaimed_bytes);
+		   stats.total_reclaimed_bytes,
+		   stats.cache_reserve);
 }
 
 } // namespace Prometheus
