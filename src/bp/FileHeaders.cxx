@@ -11,7 +11,7 @@
 #include "http/IncomingRequest.hxx"
 #include "http/Headers.hxx"
 #include "translation/Vary.hxx"
-#include "http/List.hxx"
+#include "http/ETag.hxx"
 #include "http/Date.hxx"
 #include "http/Method.hxx"
 #include "event/Loop.hxx"
@@ -42,7 +42,7 @@ generate_expires(GrowingBuffer &headers,
 [[gnu::pure]]
 static bool
 CheckETagList(const char *list,
-	      const struct statx &st) noexcept
+	      const struct statx &st, bool weak) noexcept
 {
 	assert(list != nullptr);
 
@@ -51,7 +51,7 @@ CheckETagList(const char *list,
 
 	char buffer[256];
 	GetAnyETag(buffer, st);
-	return http_list_contains(list, buffer);
+	return ETagListContains(list, buffer, weak);
 }
 
 static void
@@ -134,7 +134,7 @@ Request::EvaluateFileRequest(const struct statx &st,
 
 	if (!IsTransformationEnabled()) {
 		const char *p = request_headers.Get(if_match_header);
-		if (p != nullptr && !CheckETagList(p, st)) {
+		if (p != nullptr && !CheckETagList(p, st, false)) {
 			DispatchError(HttpStatus::PRECONDITION_FAILED,
 				      {}, nullptr);
 			return false;
@@ -142,7 +142,7 @@ Request::EvaluateFileRequest(const struct statx &st,
 
 		p = request_headers.Get(if_none_match_header);
 		if (p != nullptr) {
-			if (CheckETagList(p, st)) {
+			if (CheckETagList(p, st, true)) {
 				DispatchNotModified(*this, tr, st);
 				return false;
 			}
