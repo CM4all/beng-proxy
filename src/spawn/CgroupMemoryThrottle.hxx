@@ -47,7 +47,7 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 * steady state, the reserve equals the amount of page cache
 	 * refaulted in this period.
 	 */
-	static constexpr Event::Duration CACHE_RESERVE_DECAY = std::chrono::minutes{10};
+	static constexpr Event::Duration CACHE_RESERVE_DECAY = std::chrono::minutes{30};
 
 	/**
 	 * When the limit is reached, reclaim page cache proactively
