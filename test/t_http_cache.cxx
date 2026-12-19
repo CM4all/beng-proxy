@@ -716,3 +716,36 @@ TEST(HttpCache, NotModifiedWeakETag)
 	EXPECT_EQ(run_status_test(instance, not_modified, false),
 		  HttpStatus::OK);
 }
+
+/**
+ * "If-None-Match" uses the weak comparison function, "If-Match" the
+ * strong one (RFC 9110 13.1.1 and 13.1.2).
+ */
+TEST(HttpCache, PreconditionWeakETag)
+{
+	Instance instance;
+
+	static constexpr Request fresh{
+		.uri = "/precondition-weak-etag",
+		.response_headers = "date: " DATE "\n"
+		"last-modified: " STAMP1 "\n"
+		"etag: W/\"abc\"\n"
+		"expires: " EXPIRES "\n",
+		.response_body = "foo",
+	};
+
+	run_cache_test(instance, fresh, false);
+
+	auto r = fresh;
+	r.request_headers = "if-none-match: \"abc\"\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::NOT_MODIFIED);
+
+	r.request_headers = "if-none-match: \"xyz\", W/\"abc\"\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::NOT_MODIFIED);
+
+	r.request_headers = "if-match: W/\"abc\"\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::PRECONDITION_FAILED);
+
+	r.request_headers = "if-match: *\n";
+	EXPECT_EQ(run_status_test(instance, r, true), HttpStatus::OK);
+}
