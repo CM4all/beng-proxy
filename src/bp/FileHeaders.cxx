@@ -101,13 +101,16 @@ check_if_range(const char *if_range, const struct statx &st) noexcept
  */
 static void
 DispatchNotModified(Request &request2, const TranslateResponse &tr,
-		    const struct statx &st) noexcept
+		    const struct statx &st, bool weak_etag=false) noexcept
 {
 	HttpHeaders headers;
 
 	file_cache_headers(headers, request2.pool,
 			   request2.instance.event_loop.GetSystemClockCache(),
 			   st, tr.GetExpiresRelative(request2.HasQueryString()));
+
+	if (weak_etag)
+		headers.WeakenETag(request2.pool);
 
 	write_translation_vary_header(headers.GetBuffer(), tr);
 
@@ -143,7 +146,11 @@ Request::EvaluateFileRequest(const struct statx &st,
 		p = request_headers.Get(if_none_match_header);
 		if (p != nullptr) {
 			if (CheckETagList(p, st, true)) {
-				DispatchNotModified(*this, tr, st);
+				/* if only the weak ETag matched, the
+				   client has a compressed
+				   representation */
+				DispatchNotModified(*this, tr, st,
+						    !CheckETagList(p, st, false));
 				return false;
 			}
 

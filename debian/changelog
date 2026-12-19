@@ -14,6 +14,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * file: use strong/weak ETag comparison for If-Match/If-None-Match
   * pipe: fix invalid ETag generated from a weak ETag
   * file: send a weak ETag with precompressed files
+  * file: send a weak ETag in "304" if only the weak one matched
 
  --   
 
