@@ -29,7 +29,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * lhttp: fix non-blocking listener sockets
   * was: fix MOUNT_LISTEN_STREAM
 
- --   
+ -- Max Kellermann <max.kellermann@ionos.com>  Mon, 21 Dec 2026 13:42:15 +0100
 
 cm4all-beng-proxy (22.8) unstable; urgency=low
 
