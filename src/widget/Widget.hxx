@@ -61,6 +61,11 @@ public:
 	 */
 	WidgetResolver *resolver = nullptr;
 
+	/**
+	 * Has the widget resolver failed to look up the class?
+	 */
+	bool resolver_failed = false;
+
 	/** the widget's instance id, as specified in the template */
 	const char *id = nullptr;
 

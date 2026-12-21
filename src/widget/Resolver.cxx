@@ -63,10 +63,6 @@ public:
 	explicit WidgetResolver(Widget &_widget) noexcept
 		:widget(_widget) {}
 
-	bool IsFinished() const noexcept {
-		return finished;
-	}
-
 	void Start(WidgetRegistry &registry) noexcept {
 		/* use the widget pool because the listener pool may be
 		   aborted, while the others still run */
@@ -86,6 +82,7 @@ public:
 
 private:
 	void Destroy() noexcept {
+		widget.resolver = nullptr;
 		this->~WidgetResolver();
 	}
 
@@ -126,7 +123,6 @@ WidgetResolver::Abort() noexcept
 	aborted = true;
 #endif
 
-	widget.resolver = nullptr;
 	cancel_ptr.Cancel();
 	Destroy();
 }
@@ -187,6 +183,7 @@ WidgetResolver::RegistryCallback(const WidgetClass *cls) noexcept
 	finished = true;
 
 	widget.cls = cls;
+	widget.resolver_failed = cls == nullptr;
 
 	widget.from_template.view = widget.from_request.view = cls != nullptr
 		? cls->FindViewByName(widget.from_template.view_name)
@@ -251,15 +248,17 @@ ResolveWidget(AllocatorPtr alloc,
 
 	/* create new resolver object if it does not already exist */
 
-	WidgetResolver *resolver = widget.resolver;
-	if (resolver == nullptr) {
-		resolver = widget_resolver_alloc(widget);
-		is_new = true;
-	} else if (resolver->IsFinished()) {
+	if (widget.resolver_failed) {
 		/* we have already failed to resolve this widget class; return
 		   immediately, don't try again */
 		callback();
 		return;
+	}
+
+	WidgetResolver *resolver = widget.resolver;
+	if (resolver == nullptr) {
+		resolver = widget_resolver_alloc(widget);
+		is_new = true;
 	}
 
 	assert(pool_contains(widget.pool, widget.resolver,
