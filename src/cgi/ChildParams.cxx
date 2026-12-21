@@ -19,7 +19,8 @@ CgiChildParams::CgiChildParams(AllocatorPtr alloc, const CgiChildParams &src) no
 	 parallelism(src.parallelism),
 	 concurrency(src.concurrency),
 	 disposable(src.disposable),
-	 instant_fade(src.instant_fade)
+	 instant_fade(src.instant_fade),
+	 blocking(src.blocking)
 {
 }
 
