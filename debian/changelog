@@ -24,6 +24,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * http_client: fix use-after-free after a successful HTTP/2 probe
   * widget: fix use-after-free of the widget state from the session
   * cache: fix heap corruption on shutdown
+  * listen_stream: fix use-after-free when terminating/discarding processes
 
  --   
 

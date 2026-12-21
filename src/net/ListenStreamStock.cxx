@@ -22,6 +22,7 @@
 #include "stopwatch.hxx"
 
 #include <cassert>
+#include <forward_list>
 #include <string>
 
 #include <sys/socket.h> // for SOCK_STREAM
@@ -113,9 +114,12 @@ public:
 		}
 	}
 
-	void Terminate() noexcept {
+	/**
+	 * @return the server process; the caller destroys it
+	 */
+	DisposablePointer Terminate() noexcept {
 		Fade();
-		server = {};
+		return std::move(server);
 	}
 
 	void Borrow() {
@@ -301,24 +305,32 @@ ListenStreamStock::FadeTag(std::string_view tag) noexcept
 void
 ListenStreamStock::TerminateAll() noexcept
 {
-	items.for_each([](auto &i){
-		i.Terminate();
+	/* destroy the servers after the loop because this may
+	   destroy other items */
+	std::forward_list<DisposablePointer> servers;
+
+	items.for_each([&servers](auto &i){
+		servers.emplace_front(i.Terminate());
 	});
 }
 
 void
 ListenStreamStock::TerminateTag(std::string_view tag) noexcept
 {
-	items.for_each([tag](auto &i){
+	std::forward_list<DisposablePointer> servers;
+
+	items.for_each([tag, &servers](auto &i){
 		if (i.IsTag(tag))
-			i.Terminate();
+			servers.emplace_front(i.Terminate());
 	});
 }
 
 std::size_t
 ListenStreamStock::DiscardUnused() noexcept
 {
-	return items.remove_and_dispose_if([](const auto &item){
+	/* "safe" because destroying an item may destroy other
+	   items */
+	return items.safe_remove_and_dispose_if([](const auto &item){
 		return item.IsAbandoned();
 	}, DeleteDisposer{});
 }
