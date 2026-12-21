@@ -22,6 +22,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * spawn: fix hanging process start after many simultaneous starts
   * nghttp2/server: fix use-after-free after a refused response
   * http_client: fix use-after-free after a successful HTTP/2 probe
+  * widget: fix use-after-free of the widget state from the session
 
  --   
 

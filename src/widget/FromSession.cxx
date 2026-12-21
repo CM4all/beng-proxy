@@ -5,6 +5,7 @@
 #include "Widget.hxx"
 #include "Class.hxx"
 #include "bp/session/Session.hxx"
+#include "AllocatorPtr.hxx"
 
 #include <assert.h>
 
@@ -29,8 +30,11 @@ Widget::LoadFromSession(const WidgetSession &ws) noexcept
 	assert(cls->stateful); /* cannot load state from stateless widgets */
 	assert(lazy.address == nullptr);
 
-	from_request.path_info = ws.path_info.c_str();
-	from_request.query_string = (std::string_view)ws.query_string;
+	/* copy because another request may modify the session
+	   while this widget is still alive */
+	const AllocatorPtr alloc{pool};
+	from_request.path_info = alloc.CheckDup(ws.path_info.c_str());
+	from_request.query_string = alloc.Dup((std::string_view)ws.query_string);
 }
 
 void
