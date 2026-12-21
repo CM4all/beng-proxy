@@ -187,13 +187,14 @@ BpListenStreamStockHandler::Handle(const char *socket_path,
 				      static_cast<unsigned>(response.status));
 	} else if (response.execute_options != nullptr &&
 		   response.execute_options->execute != nullptr) {
-		auto *process2 = new Process(handler, response.execute_options->child_options.tag);
+		auto process2 = std::make_unique<Process>(handler, response.execute_options->child_options.tag);
 
 		process2->Start(instance.event_loop, *instance.spawn_service,
 				socket_path, socket,
 				std::move(_response),
 				log_sink, log_options,
 				cancel_ptr);
+		process2.release();
 	} else if (response.accept_http) {
 		auto ptr = ToDeletePointer(new HttpListener(instance, socket, response));
 
