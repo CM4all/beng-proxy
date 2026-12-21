@@ -8,14 +8,14 @@
 #include "New.hxx"
 #include "util/SharedLease.hxx"
 
-class SharedLeaseIstream final : public ForwardIstream {
-	const SharedLease lease;
-
+/* SharedLease is the first base class so it is released after the
+   input has been closed */
+class SharedLeaseIstream final : SharedLease, public ForwardIstream {
 public:
 	SharedLeaseIstream(struct pool &p, UnusedIstreamPtr &&_input,
 			   SharedLease &&_lease) noexcept
-		:ForwardIstream(p, std::move(_input)),
-		 lease(std::move(_lease)) {}
+		:SharedLease(std::move(_lease)),
+		 ForwardIstream(p, std::move(_input)) {}
 };
 
 UnusedIstreamPtr
