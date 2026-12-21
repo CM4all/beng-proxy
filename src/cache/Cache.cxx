@@ -24,9 +24,7 @@ Cache::~Cache() noexcept
 		assert(size >= item->size);
 		size -= item->size;
 
-#ifndef NDEBUG
 		sorted_items.erase(sorted_items.iterator_to(*item));
-#endif
 
 		item->Destroy();
 	});
