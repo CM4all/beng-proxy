@@ -754,10 +754,13 @@ ServerConnection::Request::SendResponse(HttpStatus status,
 	if (nghttp2_submit_response(connection.session.get(), id,
 				    hdrs.data(), hdrs.size(),
 				    dpp) != 0) {
-		/* the library refused the response; nobody is left who
-		   would ever finish this request */
-		Destroy();
-		return;
+		/* the library refused the response; cancel the stream,
+		   which destroys this request in
+		   OnStreamCloseCallback(); not synchronously because
+		   the caller may still use the pool */
+		nghttp2_submit_rst_stream(connection.session.get(),
+					  NGHTTP2_FLAG_NONE,
+					  id, NGHTTP2_INTERNAL_ERROR);
 	}
 
 	DeferWrite();

@@ -20,6 +20,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * spawn: fix use-after-free when discarding processes under memory/pids pressure
   * stock: don't cancel continued creates when discarding idle processes
   * spawn: fix hanging process start after many simultaneous starts
+  * nghttp2/server: fix use-after-free after a refused response
 
  --   
 
