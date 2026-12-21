@@ -515,8 +515,10 @@ DechunkIstream::_FillBucketList(IstreamBucketList &list)
 	}
 
 	if (!parser.HasEnded()) {
-		if (!tmp.HasMore() && !list.HasMore())
+		if (!tmp.HasMore() && !list.HasMore()) {
+			Destroy();
 			throw std::runtime_error{"premature EOF in dechunker"};
+		}
 
 		if (!list.HasMore())
 			list.CopyMoreFlagsFrom(tmp);
