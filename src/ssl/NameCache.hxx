@@ -9,6 +9,7 @@
 #include "io/Logger.hxx"
 #include "util/TransparentHash.hxx"
 
+#include <atomic>
 #include <unordered_set>
 #include <unordered_map>
 #include <set>
@@ -67,8 +68,10 @@ class CertNameCache final : Pg::AsyncConnectionHandler, Pg::AsyncResultHandler {
 	 * become complete for the first time.  With an incomplete cache,
 	 * Lookup() will always return true, because we don't know yet if
 	 * the desired name is just not yet loaded.
+	 *
+	 * Atomic because Lookup() runs in worker threads.
 	 */
-	bool complete = false;
+	std::atomic_bool complete = false;
 
 public:
 	CertNameCache(EventLoop &event_loop,
