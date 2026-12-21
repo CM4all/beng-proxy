@@ -30,6 +30,9 @@ WasLaunch(SpawnService &spawn_service,
 	p.stdout_fd = socket.output;
 	p.stdin_fd = socket.input;
 
+	FdHolder close_fds;
+	params.CopyTo(p, close_fds);
+
 	const TempPoolLease tpool;
 	if (p.ns.mount.mount_listen_stream.data() != nullptr) {
 		if (listen_stream_stock == nullptr)
@@ -44,9 +47,6 @@ WasLaunch(SpawnService &spawn_service,
 
 		listen_stream_lease = listen_stream_stock->Apply(alloc, p.ns.mount);
 	}
-
-	FdHolder close_fds;
-	params.CopyTo(p, close_fds);
 
 	if (!p.stderr_fd.IsDefined())
 		p.stderr_fd = stderr_fd;

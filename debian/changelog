@@ -27,6 +27,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * listen_stream: fix use-after-free when terminating/discarding processes
   * bp: fix leaked CHAIN response body in TRANSPARENT_CHAIN mode
   * lhttp: fix non-blocking listener sockets
+  * was: fix MOUNT_LISTEN_STREAM
 
  --   
 
