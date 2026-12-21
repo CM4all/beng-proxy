@@ -178,7 +178,7 @@ SocketPairIstream::OnData(std::span<const std::byte> src) noexcept
 	}
 
 	in_socket += nbytes;
-	w.ScheduleRead();
+	r.ScheduleRead();
 	w.ScheduleWrite();
 
 	return nbytes;
