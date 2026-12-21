@@ -1199,7 +1199,10 @@ Request::CheckHandlePathExists(const TranslateResponse &response) noexcept
 		return true;
 	}
 
-	HandlePathExists(response.address.GetFile());
+	/* copy because the TranslateResponse will be destroyed
+	   before the asynchronous stat completes */
+	const AllocatorPtr alloc{pool};
+	HandlePathExists(*alloc.New<FileAddress>(alloc, response.address.GetFile()));
 	return true;
 }
 
