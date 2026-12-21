@@ -1,6 +1,6 @@
 cm4all-beng-proxy (22.10) unstable; urgency=low
 
-  * 
+  * stock: fix use-after-free on shutdown with a continued process start
 
  --   
 
