@@ -695,8 +695,10 @@ FcgiClient::HandleEndComplete() noexcept
 
 	if (response.no_body) {
 		auto &_handler = handler;
+		const auto status = response.status;
+		auto headers = std::move(response.headers);
 		Destroy();
-		_handler.InvokeResponse(response.status, std::move(response.headers),
+		_handler.InvokeResponse(status, std::move(headers),
 					UnusedIstreamPtr{});
 	} else
 		DestroyEof();
