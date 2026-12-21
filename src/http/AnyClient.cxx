@@ -209,7 +209,7 @@ private:
 
 	/* virtual methods from class NgHttp2::AlpnHandler */
 	void OnAlpnError() noexcept override;
-	void OnAlpnNoMismatch() noexcept override;
+	CancellablePointer &OnAlpnNoMismatch() noexcept override;
 	void OnAlpnMismatch(PendingHttpRequest &&pending_request,
 			    SocketAddress address,
 			    std::unique_ptr<FilteredSocket> &&socket) noexcept override;
@@ -339,7 +339,7 @@ AnyHttpClient::Probe::OnAlpnError() noexcept
 	defer_again.Schedule();
 }
 
-void
+CancellablePointer &
 AnyHttpClient::Probe::OnAlpnNoMismatch() noexcept
 {
 	assert(state == State::PENDING);
@@ -348,12 +348,15 @@ AnyHttpClient::Probe::OnAlpnNoMismatch() noexcept
 	/* HTTP/2 connection successful - remove this request, the
 	   rest will be handled without us */
 	auto &w = waiting.front();
+	auto &caller_cancel_ptr = w.request.caller_cancel_ptr;
 	w.cancel_ptr = {};
 	waiting.pop_front_and_dispose(Waiting::Disposer{});
 
 	state = State::HTTP2;
 
 	defer_again.Schedule();
+
+	return caller_cancel_ptr;
 }
 
 void

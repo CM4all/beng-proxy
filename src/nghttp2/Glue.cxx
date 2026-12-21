@@ -73,8 +73,11 @@ private:
 
 	/* virtual methods from class StockGetHandler */
 	void OnNgHttp2StockReady(ClientConnection &connection) noexcept override {
+		auto *_caller_cancel_ptr = &caller_cancel_ptr;
 		if (alpn_handler != nullptr)
-			alpn_handler->OnAlpnNoMismatch();
+			/* this may destroy the object referenced by
+			   #caller_cancel_ptr */
+			_caller_cancel_ptr = &alpn_handler->OnAlpnNoMismatch();
 
 		if (address.host_and_port != nullptr)
 			pending_request.headers.Add(alloc, host_header,
@@ -84,13 +87,12 @@ private:
 		auto _stopwatch = std::move(stopwatch);
 		auto &_handler = handler;
 		auto request = std::move(pending_request);
-		auto &_caller_cancel_ptr = caller_cancel_ptr;
 		Destroy();
 		connection.SendRequest(_alloc, std::move(_stopwatch),
 				       request.method, request.uri,
 				       std::move(request.headers),
 				       std::move(request.body),
-				       _handler, _caller_cancel_ptr);
+				       _handler, *_caller_cancel_ptr);
 	}
 
 	void OnNgHttp2StockAlpn(std::unique_ptr<FilteredSocket> &&socket) noexcept override;

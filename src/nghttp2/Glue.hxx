@@ -40,8 +40,11 @@ public:
 	/**
 	 * The TLS handshake has completed successfully, and HTTP/2
 	 * was selected.
+	 *
+	 * @return the #CancellablePointer for the HTTP/2 request
+	 * (replacing the one passed to SendRequest())
 	 */
-	virtual void OnAlpnNoMismatch() noexcept = 0;
+	virtual CancellablePointer &OnAlpnNoMismatch() noexcept = 0;
 
 	/**
 	 * The TLS handshake has completed successfully, but HTTP/2
