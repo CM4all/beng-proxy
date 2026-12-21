@@ -65,6 +65,7 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnMemoryWarning)),
 	 reclaim_socket(event_loop, BIND_THIS_METHOD(OnReclaimSocketReady)),
 	 repeat_timer(event_loop, BIND_THIS_METHOD(OnRepeatTimer)),
+	 defer_pressure(event_loop, BIND_THIS_METHOD(OnDeferredPressure)),
 	 next_spawn_service(_next_spawn_service),
 	 retry_waiting_timer(event_loop, BIND_THIS_METHOD(OnRetryWaitingTimer))
 {
@@ -306,9 +307,17 @@ CgroupMemoryThrottle::MaybeCheckMemoryWarning() noexcept
 	fmt::print(stderr, "Spawner memory warning: {} of {} bytes used\n",
 		   usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	/* not synchronously: the handler may destroy objects which
+	   are currently calling Enqueue() */
+	defer_pressure.Schedule();
 
 	repeat_timer.Schedule(std::chrono::seconds{2});
+}
+
+inline void
+CgroupMemoryThrottle::OnDeferredPressure() noexcept
+{
+	handler.OnCgroupPressure(repeat_counter);
 }
 
 std::unique_ptr<ChildProcessHandle>

@@ -9,6 +9,7 @@
 #include "spawn/CgroupMemoryWatch.hxx"
 #include "spawn/Interface.hxx"
 #include "event/CoarseTimerEvent.hxx"
+#include "event/DeferEvent.hxx"
 #include "event/FineTimerEvent.hxx"
 #include "event/SocketEvent.hxx"
 #include "util/ByteSizes.hxx"
@@ -178,6 +179,12 @@ class CgroupMemoryThrottle final : public SpawnService {
 	 */
 	CoarseTimerEvent repeat_timer;
 
+	/**
+	 * Invokes CgroupPressureHandler::OnCgroupPressure() for
+	 * MaybeCheckMemoryWarning(), which runs inside Enqueue().
+	 */
+	DeferEvent defer_pressure;
+
 	SpawnService &next_spawn_service;
 
 	/**
@@ -318,6 +325,7 @@ private:
 
 	void OnMemoryWarning(uint_least64_t memory_usage, bool pressure) noexcept;
 	void OnRepeatTimer() noexcept;
+	void OnDeferredPressure() noexcept;
 	void MaybeCheckMemoryWarning() noexcept;
 	void OnRetryWaitingTimer() noexcept;
 

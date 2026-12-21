@@ -17,6 +17,7 @@ cm4all-beng-proxy (22.9) unstable; urgency=low
   * file: send a weak ETag in "304" if only the weak one matched
   * bp: send a weak ETag with auto-compressed responses
   * bp: fix memory leak after listen_stream spawn failure
+  * spawn: fix use-after-free when discarding processes under memory pressure
 
  --   
 
