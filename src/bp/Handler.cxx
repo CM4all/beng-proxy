@@ -911,6 +911,10 @@ Request::HandleChainResponse(UniquePoolPtr<TranslateResponse> _response) noexcep
 		/* transparent chain mode: send the original request
 		   method/body */
 		method = request.method;
+
+		/* close the CHAIN response body first, or else the
+		   move would swap it into #request_body */
+		pr.body.Clear();
 		pr.body = std::move(request_body);
 	}
 
