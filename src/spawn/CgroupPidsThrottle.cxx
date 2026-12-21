@@ -40,6 +40,7 @@ CgroupPidsThrottle::CgroupPidsThrottle(EventLoop &event_loop,
 	 heavy_pressure_threshold(limit / 16 * 15),
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnPidsWarning)),
 	 repeat_timer(event_loop, BIND_THIS_METHOD(OnRepeatTimer)),
+	 defer_pressure(event_loop, BIND_THIS_METHOD(OnDeferredPressure)),
 	 next_spawn_service(_next_spawn_service),
 	 retry_waiting_timer(event_loop, BIND_THIS_METHOD(OnRetryWaitingTimer))
 {
@@ -127,9 +128,17 @@ CgroupPidsThrottle::MaybeCheckPidsWarning() noexcept
 	fmt::print(stderr, "Spawner PIDs warning: {} of {} pids used\n",
 		   usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	/* not synchronously: the handler may destroy objects which
+	   are currently calling Enqueue() */
+	defer_pressure.Schedule();
 
 	repeat_timer.Schedule(std::chrono::seconds{2});
+}
+
+inline void
+CgroupPidsThrottle::OnDeferredPressure() noexcept
+{
+	handler.OnCgroupPressure(repeat_counter);
 }
 
 std::unique_ptr<ChildProcessHandle>

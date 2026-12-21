@@ -7,6 +7,7 @@
 #include "spawn/CgroupPidsWatch.hxx"
 #include "spawn/Interface.hxx"
 #include "event/CoarseTimerEvent.hxx"
+#include "event/DeferEvent.hxx"
 #include "event/FineTimerEvent.hxx"
 #include "util/IntrusiveList.hxx"
 
@@ -48,6 +49,12 @@ class CgroupPidsThrottle final : public SpawnService {
 	 * threshold.
 	 */
 	CoarseTimerEvent repeat_timer;
+
+	/**
+	 * Invokes CgroupPressureHandler::OnCgroupPressure() for
+	 * MaybeCheckPidsWarning(), which runs inside Enqueue().
+	 */
+	DeferEvent defer_pressure;
 
 	SpawnService &next_spawn_service;
 
@@ -113,6 +120,7 @@ private:
 
 	void OnPidsWarning(uint_least64_t pids_usage) noexcept;
 	void OnRepeatTimer() noexcept;
+	void OnDeferredPressure() noexcept;
 	void MaybeCheckPidsWarning() noexcept;
 	void OnRetryWaitingTimer() noexcept;
 
