@@ -19,6 +19,7 @@
 #include "net/StaticSocketAddress.hxx"
 #include "net/UniqueSocketDescriptor.hxx"
 #include "pool/UniquePtr.hxx"
+#include "pool/pool.hxx"
 #include "util/Cancellable.hxx"
 #include "stopwatch.hxx"
 
@@ -26,9 +27,34 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <span>
 
+#include <dlfcn.h>
+
 using std::string_view_literals::operator""sv;
+
+/**
+ * If set, our nghttp2_submit_response() wrapper fails.
+ */
+static bool fail_submit_response = false;
+
+/**
+ * Overrides the libnghttp2 function so tests can simulate its
+ * failure.
+ */
+extern "C" int
+nghttp2_submit_response(nghttp2_session *session, int32_t stream_id,
+			const nghttp2_nv *nva, size_t nvlen,
+			const nghttp2_data_provider *data_prd)
+{
+	if (fail_submit_response)
+		return NGHTTP2_ERR_NOMEM;
+
+	using F = decltype(&nghttp2_submit_response);
+	static const auto next = (F)dlsym(RTLD_NEXT, "nghttp2_submit_response");
+	return next(session, stream_id, nva, nvlen, data_prd);
+}
 
 namespace {
 
@@ -48,6 +74,16 @@ public:
 	 */
 	bool eof = false;
 
+	/**
+	 * Break the #EventLoop when a stream is closed?
+	 */
+	bool break_on_stream_close = false;
+
+	/**
+	 * The error code of the most recently closed stream.
+	 */
+	std::optional<uint32_t> stream_close_error;
+
 	FakeClient(EventLoop &event_loop,
 		   UniqueSocketDescriptor &&_socket) noexcept
 		:socket(std::move(_socket)),
@@ -56,6 +92,7 @@ public:
 		nghttp2_session_callbacks *callbacks;
 		nghttp2_session_callbacks_new(&callbacks);
 		nghttp2_session_callbacks_set_send_callback(callbacks, SendCallback);
+		nghttp2_session_callbacks_set_on_stream_close_callback(callbacks, OnStreamCloseCallback);
 
 		nghttp2_session_client_new(&session, callbacks, this);
 		nghttp2_session_callbacks_del(callbacks);
@@ -134,6 +171,17 @@ private:
 
 		return nbytes;
 	}
+
+	static int OnStreamCloseCallback(nghttp2_session *, int32_t,
+					 uint32_t error_code,
+					 void *user_data) noexcept {
+		auto &c = *(FakeClient *)user_data;
+
+		c.stream_close_error = error_code;
+		if (c.break_on_stream_close)
+			c.event.GetEventLoop().Break();
+		return 0;
+	}
 };
 
 /**
@@ -172,6 +220,12 @@ struct ServerResult {
 
 	unsigned n_requests = 0;
 
+	/**
+	 * A value read from request pool memory after
+	 * SendResponse() returned.
+	 */
+	int value_after_response = 0;
+
 	bool connection_closed = false;
 
 	/**
@@ -200,6 +254,11 @@ public:
 		 * ready.
 		 */
 		RESPOND,
+
+		/**
+		 * Like #RESPOND, but nghttp2_submit_response() fails.
+		 */
+		REFUSE,
 	};
 
 private:
@@ -240,12 +299,22 @@ public:
 			break;
 
 		case Mode::RESPOND:
+		case Mode::REFUSE:
 			auto [body, control] =
 				istream_delayed_new(*request.pool,
 						    connection.GetEventLoop());
 			control.cancel_ptr = result.response_body_cancel;
+
+			/* callers keep using objects allocated from
+			   the request pool after SendResponse() */
+			const int *value = NewFromPool<int>(*request.pool, 42);
+
+			fail_submit_response = mode == Mode::REFUSE;
 			request.SendResponse(HttpStatus::OK, {},
 					     std::move(body));
+			fail_submit_response = false;
+
+			result.value_after_response = *value;
 			break;
 		}
 	}
@@ -351,6 +420,43 @@ TEST(NgHttp2Server, ResponseNotSent)
 	EXPECT_TRUE(result.connection_closed);
 	EXPECT_FALSE(result.connection_error);
 	EXPECT_TRUE(client.eof);
+
+	delete result.connection;
+}
+
+/**
+ * If libnghttp2 refuses the response, SendResponse() must not destroy
+ * the request synchronously, because the caller may still use the
+ * request pool; the stream is reset instead.
+ */
+TEST(NgHttp2Server, ResponseRefused)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	ServerResult result;
+	new TestServerConnection(instance.root_pool, instance.event_loop,
+				 std::move(server_fd), result,
+				 TestServerConnection::Mode::REFUSE);
+
+	FakeClient client{instance.event_loop, std::move(client_fd)};
+	client.break_on_stream_close = true;
+
+	client.SendRequest();
+
+	instance.event_loop.Run();
+
+	EXPECT_EQ(result.n_requests, 1u);
+	EXPECT_EQ(result.value_after_response, 42);
+
+	EXPECT_EQ(client.stream_close_error, NGHTTP2_INTERNAL_ERROR);
+
+	/* the request was destroyed when the stream was closed, not
+	   only together with the connection */
+	EXPECT_TRUE(result.response_body_cancel.canceled);
+	EXPECT_FALSE(result.connection_closed);
+	EXPECT_FALSE(client.eof);
 
 	delete result.connection;
 }
