@@ -568,10 +568,10 @@ private:
 		stateless = true;
 	}
 
+public:
 	[[gnu::pure]]
 	bool HasValidCsrfToken() const noexcept;
 
-public:
 	/**
 	 * @return false if there is no valid token (an error response has
 	 * already been sent then)
