@@ -39,6 +39,9 @@ FromBucketIstream::_Read() noexcept
 			break;
 	}
 
+	if (total == 0)
+		return;
+
 	const auto c = input.ConsumeBucketList(total);
 	assert(c.consumed == total);
 
