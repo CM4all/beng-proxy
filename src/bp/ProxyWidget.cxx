@@ -202,16 +202,13 @@ ProxyWidget::Continue()
 				    *this, cancel_ptr);
 	} else {
 		if (widget->cls->require_csrf_token &&
-		    MethodNeedsCsrfProtection(widget->from_request.method)) {
-			/* pool reference necessary because
-			   Request::CheckCsrfToken() may destroy the
-			   pool and leave us unable to call our
-			   destructor */
-			const ScopePoolRef _ref(request.pool);
-			if (!request.CheckCsrfToken()) {
-				Destroy();
-				return;
-			}
+		    MethodNeedsCsrfProtection(widget->from_request.method) &&
+		    !request.HasValidCsrfToken()) {
+			auto &_request = request;
+			Destroy();
+			_request.DispatchError(HttpStatus::FORBIDDEN,
+					       "Bad CSRF token");
+			return;
 		}
 
 		if (view_name != nullptr) {
