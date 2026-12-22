@@ -1,4 +1,4 @@
-project('CM4all beng-proxy', 'cpp', version: '22.10',
+project('CM4all beng-proxy', 'cpp', version: '22.11',
   meson_version: '>= 1.2',
   default_options: [
     'cpp_std=c++23',
