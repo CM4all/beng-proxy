@@ -205,6 +205,11 @@ private:
 
 	void TryRead(bool invoke_ready) noexcept {
 		if (direct) {
+			if (!buffer.empty())
+				/* don't poll the pipe until the buffer
+				   has been consumed */
+				CancelRead();
+
 			if (SubmitBuffer(invoke_ready) && buffer.empty())
 				TryDirect();
 		} else {
@@ -696,7 +701,7 @@ WasInput::_ConsumeBucketList(std::size_t nbytes) noexcept
 	buffer.Consume(consumed);
 	buffer.FreeIfEmpty();
 
-	if (nbytes > 0 && HasPipe())
+	if (nbytes > 0 && HasPipe() && (!direct || buffer.empty()))
 		ScheduleRead();
 
 	return {Consumed(consumed), buffer.empty() && CanRelease()};
