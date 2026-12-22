@@ -245,6 +245,12 @@ LbHttpConnection::OnInvalidFrameReceived() noexcept
 }
 
 void
+LbHttpConnection::OnStreamReset() noexcept
+{
+	RecordAbuse();
+}
+
+void
 LbHttpConnection::RequestHeadersFinished(IncomingHttpRequest &request) noexcept
 {
 	request.logger = NewFromPool<LbRequestLogger>(request.pool,

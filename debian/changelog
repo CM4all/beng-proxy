@@ -14,6 +14,7 @@ cm4all-beng-proxy (22.10) unstable; urgency=low
   * widget: refuse links and redirects to sibling paths of the widget address
   * lb: fix crash in TCP mode when the client sends data after the backend has closed
   * lb: fix truncated TLS response in TCP mode when the client sends data
+  * lb: count all HTTP/2 stream resets for the Rapid Reset protection
 
  --   
 

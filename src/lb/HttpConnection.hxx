@@ -109,6 +109,7 @@ struct LbHttpConnection final
 
 	/* virtual methods from class HttpServerConnectionHandler */
 	void OnInvalidFrameReceived() noexcept override;
+	void OnStreamReset() noexcept override;
 	void RequestHeadersFinished(IncomingHttpRequest &request) noexcept override;
 	void ResponseFinished() noexcept override;
 	void HandleHttpRequest(IncomingHttpRequest &request,
