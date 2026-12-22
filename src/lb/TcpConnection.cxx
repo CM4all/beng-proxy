@@ -64,15 +64,11 @@ LbTcpConnection::Inbound::OnBufferedData()
 		/* outbound is not yet connected */
 		return BufferedResult::OK;
 
-	if (!tcp.outbound.socket.IsValid()) {
-		tcp.OnTcpError("Send error", "Broken socket");
-		return BufferedResult::DESTROYED;
-	}
-
-	if (!tcp.outbound.socket.IsConnected())
-		/* the outbound socket was closed, but its remaining
-		   input is still being flushed to the client; leave
-		   inbound data unread */
+	if (!tcp.outbound.socket.IsValid() ||
+	    !tcp.outbound.socket.IsConnected())
+		/* the outbound socket was closed, but we're still
+		   flushing its data to the client; leave inbound
+		   data unread */
 		return BufferedResult::OK;
 
 	auto r = socket->ReadBuffer();
