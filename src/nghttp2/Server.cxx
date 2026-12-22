@@ -193,6 +193,11 @@ public:
 	int OnEndDataFrame() noexcept;
 
 	int OnStreamCloseCallback(uint32_t error_code) noexcept {
+		/* check before the request body error, which may make
+		   the handler submit a response */
+		if (the_status == HttpStatus{})
+			connection.handler.OnStreamReset();
+
 		if (request_body_control) {
 			request_body_control->DestroyError(std::make_exception_ptr(MakeError(error_code, "Stream closed")));
 			request_body_control = nullptr;
