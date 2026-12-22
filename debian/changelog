@@ -1,5 +1,6 @@
 cm4all-beng-proxy (22.10) unstable; urgency=low
 
+  * nghttp2/client: reset streams of rejected responses
   * spawn: don't delay spawning because of the page cache reserve
   * spawn: allow 16 concurrent spawns
   * spawn: stop only as many processes as the memory deficit requires

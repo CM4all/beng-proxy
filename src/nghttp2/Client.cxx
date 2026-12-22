@@ -63,6 +63,11 @@ class ClientConnection::Request final
 
 	int32_t id = -1;
 
+	/**
+	 * Has libnghttp2 closed the stream?
+	 */
+	bool stream_closed = false;
+
 	uint_least32_t total_header_size = 0;
 
 	HttpStatus status = HttpStatus::OK;
@@ -100,9 +105,11 @@ public:
 			if (response_body_control)
 				Consume(response_body_control->GetAvailable());
 
-			if (request_body) {
-				/* this call makes libnghttp2 discard
-				   the #IstreamDataSource pointer */
+			if (!stream_closed && !IsStreamComplete()) {
+				/* reset the stream to free the peer's
+				   concurrency slot; this also makes
+				   libnghttp2 discard the
+				   #IstreamDataSource pointer */
 				nghttp2_submit_rst_stream(connection.session.get(),
 							  NGHTTP2_FLAG_NONE,
 							  id, NGHTTP2_CANCEL);
@@ -214,6 +221,15 @@ public:
 	}
 
 private:
+	/**
+	 * Have both sides sent END_STREAM?
+	 */
+	bool IsStreamComplete() const noexcept {
+		const auto s = connection.session.get();
+		return nghttp2_session_get_stream_local_close(s, id) == 1 &&
+			nghttp2_session_get_stream_remote_close(s, id) == 1;
+	}
+
 	void Consume(size_t nbytes) noexcept {
 		assert(id >= 0);
 
@@ -275,15 +291,6 @@ private:
 
 		/* TOOD don't bother to send RST if the end of the
 		   stream is near */
-
-		nghttp2_submit_rst_stream(connection.session.get(),
-					  NGHTTP2_FLAG_NONE,
-					  id, NGHTTP2_CANCEL);
-		DeferWrite();
-
-		/* the stream is now CLOSING, so libnghttp2 has
-		   dropped its reference to #request_body */
-		request_body.reset();
 
 		Destroy();
 	}
@@ -380,14 +387,6 @@ void
 ClientConnection::Request::Cancel() noexcept
 {
 	assert(id >= 0);
-
-	nghttp2_submit_rst_stream(connection.session.get(), NGHTTP2_FLAG_NONE,
-				  id, NGHTTP2_CANCEL);
-	DeferWrite();
-
-	/* the stream is now CLOSING, so libnghttp2 has dropped its
-	   reference to #request_body */
-	request_body.reset();
 
 	Destroy();
 }
@@ -502,8 +501,6 @@ ClientConnection::Request::SubmitResponse(bool has_response_body) noexcept
 		handler.InvokeResponse(status, std::move(response_headers),
 				       std::move(body));
 	} else {
-		// TODO reset stream if has_response_body?
-
 		auto &_handler = handler;
 
 		/* if there is no response body, destroy this Request
@@ -534,6 +531,7 @@ ClientConnection::Request::OnEndDataFrame() noexcept
 int
 ClientConnection::Request::OnStreamCloseCallback(uint32_t error_code) noexcept
 {
+	stream_closed = true;
 	AbortError(std::make_exception_ptr(MakeError(error_code, "Stream closed")));
 	return 0;
 }
