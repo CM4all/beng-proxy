@@ -71,9 +71,13 @@ HasTrailingSlash(const char *p) noexcept
 	return length > 0 && p[length - 1] == '/';
 }
 
+/**
+ * @param from_request true if #path_info was supplied by the client;
+ * it must then begin a new path segment
+ */
 static const char *
 AppendPathInfo(AllocatorPtr alloc, const char *uri,
-	       const char *path_info) noexcept
+	       const char *path_info, bool from_request) noexcept
 {
 	if (*path_info == 0)
 		return uri;
@@ -82,6 +86,9 @@ AppendPathInfo(AllocatorPtr alloc, const char *uri,
 		/* avoid generating a double slash when concatenating
 		   URI path and path_info */
 		++path_info;
+	else if (*path_info != '/' && from_request && !HasTrailingSlash(uri))
+		/* don't let the client reach sibling paths */
+		return alloc.Concat(uri, '/', path_info);
 
 	return alloc.Concat(uri, path_info);
 }
@@ -118,7 +125,8 @@ Widget::DetermineAddress(bool stateful) const noexcept
 
 		uri = original_address.GetHttp().path;
 
-		uri = AppendPathInfo(alloc, uri, path_info);
+		uri = AppendPathInfo(alloc, uri, path_info,
+				     path_info == from_request.path_info);
 
 		if (from_template.query_string != nullptr)
 			uri = uri_insert_query_string(alloc, uri,
@@ -135,7 +143,8 @@ Widget::DetermineAddress(bool stateful) const noexcept
 
 		uri = original_address.GetLhttp().uri;
 
-		uri = AppendPathInfo(alloc, uri, path_info);
+		uri = AppendPathInfo(alloc, uri, path_info,
+				     path_info == from_request.path_info);
 
 		if (from_template.query_string != nullptr)
 			uri = uri_insert_query_string(alloc, uri,

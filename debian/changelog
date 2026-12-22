@@ -9,6 +9,7 @@ cm4all-beng-proxy (22.10) unstable; urgency=low
   * spawn: start with a small page cache reserve
   * stock: fix use-after-free on shutdown with a continued process start
   * was: fix busy loop in splice mode with buffered data
+  * widget: don't let clients reach sibling paths of the widget address
 
  --   
 
