@@ -35,6 +35,8 @@ namespace {
 
 static constexpr auto response_body = "hello"sv;
 
+static constexpr uint32_t server_max_concurrent_streams = 4;
+
 /**
  * A minimal HTTP/2 server which answers every request with a
  * canned response.  It exists because our own #NgHttp2::ServerConnection
@@ -75,12 +77,24 @@ public:
 		 * smaller than the body that follows.
 		 */
 		CONTENT_LENGTH_TOO_SMALL,
+
+		/**
+		 * A header which is too long; the stream is left
+		 * open.
+		 */
+		LONG_HEADER,
+
+		/**
+		 * "204 No Content" without END_STREAM; the stream is
+		 * left open.
+		 */
+		NO_CONTENT_OPEN,
 	};
 
 private:
 	const UniqueSocketDescriptor socket;
 
-	const Mode mode;
+	Mode mode;
 
 	nghttp2_session *session;
 
@@ -96,6 +110,11 @@ public:
 	 * The number of request HEADERS frames received.
 	 */
 	unsigned n_requests = 0;
+
+	/**
+	 * The number of RST_STREAM frames received.
+	 */
+	unsigned n_resets = 0;
 
 	FakeServer(EventLoop &event_loop, UniqueSocketDescriptor &&_socket,
 		   Mode _mode) noexcept
@@ -113,7 +132,12 @@ public:
 		nghttp2_session_server_new(&session, callbacks, this);
 		nghttp2_session_callbacks_del(callbacks);
 
-		nghttp2_submit_settings(session, NGHTTP2_FLAG_NONE, nullptr, 0);
+		static constexpr nghttp2_settings_entry iv[] = {
+			{NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, server_max_concurrent_streams},
+		};
+
+		nghttp2_submit_settings(session, NGHTTP2_FLAG_NONE,
+					iv, std::size(iv));
 		nghttp2_session_send(session);
 
 		event.ScheduleRead();
@@ -126,6 +150,10 @@ public:
 
 	FakeServer(const FakeServer &) = delete;
 	FakeServer &operator=(const FakeServer &) = delete;
+
+	void SetMode(Mode _mode) noexcept {
+		mode = _mode;
+	}
 
 private:
 	void SubmitResponse(int32_t stream_id) noexcept {
@@ -190,6 +218,36 @@ private:
 			}
 
 			break;
+
+		case Mode::LONG_HEADER:
+			{
+				const std::string long_value(8192, 'x');
+				const nghttp2_nv nv[] = {
+					NgHttp2::MakeNv(":status"sv, "200"sv),
+					NgHttp2::MakeNv("x-long"sv, long_value),
+				};
+
+				nghttp2_submit_headers(session, NGHTTP2_FLAG_NONE,
+						       stream_id, nullptr,
+						       nv, std::size(nv),
+						       nullptr);
+			}
+
+			break;
+
+		case Mode::NO_CONTENT_OPEN:
+			{
+				const nghttp2_nv nv[] = {
+					NgHttp2::MakeNv(":status"sv, "204"sv),
+				};
+
+				nghttp2_submit_headers(session, NGHTTP2_FLAG_NONE,
+						       stream_id, nullptr,
+						       nv, std::size(nv),
+						       nullptr);
+			}
+
+			break;
 		}
 	}
 
@@ -197,6 +255,9 @@ private:
 		if (frame.hd.type == NGHTTP2_HEADERS &&
 		    frame.headers.cat == NGHTTP2_HCAT_REQUEST)
 			++n_requests;
+
+		if (frame.hd.type == NGHTTP2_RST_STREAM)
+			++n_resets;
 
 		if (frame.hd.type == NGHTTP2_HEADERS &&
 		    frame.headers.cat == NGHTTP2_HCAT_REQUEST &&
@@ -259,6 +320,8 @@ private:
 		case Mode::INFORMATIONAL:
 		case Mode::CONTENT_LENGTH_TOO_LARGE:
 		case Mode::CONTENT_LENGTH_TOO_SMALL:
+		case Mode::LONG_HEADER:
+		case Mode::NO_CONTENT_OPEN:
 			break;
 
 		case Mode::RST_AFTER_BODY:
@@ -714,4 +777,85 @@ TEST(NgHttp2Client, ResetDuringResponseBody)
 TEST(NgHttp2Client, CloseDuringResponseBody)
 {
 	TestAbortDuringResponseBody(FakeServer::Mode::CLOSE_AFTER_BODY);
+}
+
+/**
+ * The server leaves the stream open after a response which the
+ * client does not want to read further.  The client must reset the
+ * stream, or else the server's concurrency limit gets exhausted.
+ */
+static void
+TestResetAbandonedStream(FakeServer::Mode mode,
+			 RecordingHttpResponseHandler::State expected_state)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	FakeServer server{instance.event_loop, std::move(server_fd), mode};
+
+	MyConnectionHandler connection_handler;
+	NgHttp2::ClientConnection connection{
+		std::make_unique<FilteredSocket>(instance.event_loop,
+						 std::move(client_fd),
+						 FdType::FD_SOCKET),
+		connection_handler,
+	};
+
+	static constexpr unsigned n = 2 * server_max_concurrent_streams;
+
+	for (unsigned i = 0; i < n; ++i) {
+		CountingHttpResponseHandler handler{instance.root_pool,
+						    instance.event_loop};
+		const AllocatorPtr alloc{handler.pool};
+
+		StringMap request_headers;
+		request_headers.Add(alloc, "host", "localhost");
+
+		CancellablePointer cancel_ptr;
+		connection.SendRequest(alloc, nullptr,
+				       HttpMethod::GET, "/",
+				       std::move(request_headers), {},
+				       handler, cancel_ptr);
+
+		instance.event_loop.Run();
+
+		ASSERT_EQ(handler.state, expected_state);
+	}
+
+	/* the connection is still usable */
+
+	server.SetMode(FakeServer::Mode::TRAILER);
+
+	CountingHttpResponseHandler handler{instance.root_pool,
+					    instance.event_loop};
+	const AllocatorPtr alloc{handler.pool};
+
+	StringMap request_headers;
+	request_headers.Add(alloc, "host", "localhost");
+
+	CancellablePointer cancel_ptr;
+	connection.SendRequest(alloc, nullptr,
+			       HttpMethod::GET, "/",
+			       std::move(request_headers), {},
+			       handler, cancel_ptr);
+
+	instance.event_loop.Run();
+
+	EXPECT_EQ(handler.n_responses, 1u);
+	EXPECT_EQ(handler.state, RecordingHttpResponseHandler::State::END);
+	EXPECT_EQ(server.n_requests, n + 1);
+	EXPECT_EQ(server.n_resets, n);
+}
+
+TEST(NgHttp2Client, ResetAfterLongHeader)
+{
+	TestResetAbandonedStream(FakeServer::Mode::LONG_HEADER,
+				 RecordingHttpResponseHandler::State::ERROR);
+}
+
+TEST(NgHttp2Client, ResetAfterNoContent)
+{
+	TestResetAbandonedStream(FakeServer::Mode::NO_CONTENT_OPEN,
+				 RecordingHttpResponseHandler::State::NO_BODY);
 }
