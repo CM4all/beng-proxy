@@ -466,6 +466,11 @@ TEST(RewriteUriTest, Basic)
 				      nullptr, RewriteUriMode::FOCUS, false, "foo",
 				      "/index.html;focus=1&view=foo");
 
+		/* sibling path */
+
+		assert_rewrite_check(event_loop, pool, &widget, "2foo", RewriteUriMode::FOCUS,
+				     nullptr);
+
 		/* path_info without leading slash from the request */
 
 		widget.ClearLazy();
