@@ -340,6 +340,13 @@ private:
 	void MaybeReclaim(uint_least64_t raw_usage) noexcept;
 	void OnReclaimSocketReady(unsigned events) noexcept;
 
+	/**
+	 * Invoke the #CgroupPressureHandler.
+	 *
+	 * @param usage the current GetMemoryUsage() value
+	 */
+	void InvokeHandler(uint_least64_t usage) noexcept;
+
 	void OnMemoryWarning(uint_least64_t memory_usage, bool pressure) noexcept;
 	void OnRepeatTimer() noexcept;
 	void OnDeferredPressure() noexcept;

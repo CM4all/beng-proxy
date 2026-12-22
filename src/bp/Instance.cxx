@@ -348,7 +348,7 @@ BpInstance::ReloadState() noexcept
 #ifdef HAVE_LIBSYSTEMD
 
 void
-BpInstance::OnCgroupPressure(unsigned repeat) noexcept
+BpInstance::OnCgroupPressure(const CgroupPressure &pressure) noexcept
 {
 	/**
 	 * The maximum number of processes that may be exiting
@@ -380,7 +380,7 @@ BpInstance::OnCgroupPressure(unsigned repeat) noexcept
 	   exponentially (but no more than 512 at a time), just in
 	   case we're spawning new processes faster than this method
 	   shuts them down */
-	const std::size_t discard_request = std::min(std::size_t{32} << std::min(repeat, 4U),
+	const std::size_t discard_request = std::min(std::size_t{32} << std::min(pressure.escalation, 4U),
 						     max_discard);
 
 	std::size_t n = 0;

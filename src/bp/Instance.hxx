@@ -321,7 +321,7 @@ struct BpInstance final : PInstance, BengControl::Handler,
 
 #ifdef HAVE_LIBSYSTEMD
 	// virtual methods from class CgroupPressureHandler
-	void OnCgroupPressure(unsigned repeat) noexcept override;
+	void OnCgroupPressure(const CgroupPressure &pressure) noexcept override;
 #endif
 
 

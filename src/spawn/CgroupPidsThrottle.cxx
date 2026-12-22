@@ -82,7 +82,7 @@ CgroupPidsThrottle::OnPidsWarning(uint_least64_t usage) noexcept
 	fmt::print(stderr, "Spawner PIDs warning: {} of {} pids used\n",
 		   usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	InvokeHandler(usage);
 
 	repeat_timer.ScheduleEarlier(std::chrono::seconds{2});
 }
@@ -104,7 +104,7 @@ CgroupPidsThrottle::OnRepeatTimer() noexcept
 	fmt::print(stderr, "Spawner PIDs warning (repeat {}): {} of {} pids used\n",
 		   repeat_counter, usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	InvokeHandler(usage);
 
 	repeat_timer.Schedule(std::chrono::seconds{2});
 }
@@ -136,9 +136,22 @@ CgroupPidsThrottle::MaybeCheckPidsWarning() noexcept
 }
 
 inline void
+CgroupPidsThrottle::InvokeHandler(uint_least64_t usage) noexcept
+{
+	assert(usage >= light_pressure_threshold);
+
+	handler.OnCgroupPressure({
+		.kind = CgroupPressure::Kind::PIDS,
+		.amount = usage - light_pressure_threshold + 1,
+		.escalation = repeat_counter,
+	});
+}
+
+inline void
 CgroupPidsThrottle::OnDeferredPressure() noexcept
 {
-	handler.OnCgroupPressure(repeat_counter);
+	if (const auto usage = IsUnderLightPressure(); usage > 0)
+		InvokeHandler(usage);
 }
 
 std::unique_ptr<ChildProcessHandle>

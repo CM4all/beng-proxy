@@ -120,6 +120,15 @@ private:
 
 	void OnPidsWarning(uint_least64_t pids_usage) noexcept;
 	void OnRepeatTimer() noexcept;
+
+	/**
+	 * Invoke the #CgroupPressureHandler.
+	 *
+	 * @param usage the current usage (at or above
+	 * #light_pressure_threshold)
+	 */
+	void InvokeHandler(uint_least64_t usage) noexcept;
+
 	void OnDeferredPressure() noexcept;
 	void MaybeCheckPidsWarning() noexcept;
 	void OnRetryWaitingTimer() noexcept;

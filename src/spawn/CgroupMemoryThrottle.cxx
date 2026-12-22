@@ -257,7 +257,7 @@ CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t raw_usage, bool pressure) n
 	fmt::print(stderr, "Spawner memory warning{}: {} of {} bytes used\n",
 		   pressure ? " (pressure)" : "", usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	InvokeHandler(usage);
 
 	if (limit > 0)
 		repeat_timer.ScheduleEarlier(std::chrono::seconds{2});
@@ -285,7 +285,7 @@ CgroupMemoryThrottle::OnRepeatTimer() noexcept
 	fmt::print(stderr, "Spawner memory warning (repeat {}): {} of {} bytes used\n",
 		   repeat_counter, usage, limit);
 
-	handler.OnCgroupPressure(repeat_counter);
+	InvokeHandler(usage);
 
 	repeat_timer.Schedule(std::chrono::seconds{2});
 }
@@ -321,9 +321,21 @@ CgroupMemoryThrottle::MaybeCheckMemoryWarning() noexcept
 }
 
 inline void
+CgroupMemoryThrottle::InvokeHandler(uint_least64_t usage) noexcept
+{
+	handler.OnCgroupPressure({
+		.kind = CgroupPressure::Kind::MEMORY,
+		.amount = usage > light_pressure_threshold
+			? usage - light_pressure_threshold
+			: 0,
+		.escalation = repeat_counter,
+	});
+}
+
+inline void
 CgroupMemoryThrottle::OnDeferredPressure() noexcept
 {
-	handler.OnCgroupPressure(repeat_counter);
+	InvokeHandler(GetMemoryUsage());
 }
 
 std::unique_ptr<ChildProcessHandle>
