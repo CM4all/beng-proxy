@@ -17,7 +17,7 @@ cm4all-beng-proxy (22.10) unstable; urgency=low
   * lb: count all HTTP/2 stream resets for the Rapid Reset protection
   * lb: fix "$remote_address not in" ignoring the negation
 
- --   
+ -- Max Kellermann <max.kellermann@ionos.com>  Tue, 22 Dec 2026 15:09:46 +0100
 
 cm4all-beng-proxy (22.9) unstable; urgency=low
 
