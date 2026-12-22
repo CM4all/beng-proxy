@@ -51,8 +51,8 @@ class CgroupMemoryThrottle final : public SpawnService {
 	static constexpr Event::Duration CACHE_RESERVE_DECAY = std::chrono::minutes{30};
 
 	/**
-	 * When the limit is reached, reclaim page cache proactively
-	 * to get this far below it, so child processes don't need to
+	 * When the limit is reached, reclaim memory proactively to
+	 * get this far below it, so child processes don't need to
 	 * reclaim memory when they allocate.
 	 */
 	static constexpr uint_least64_t RECLAIM_HEADROOM = 1_GiB;

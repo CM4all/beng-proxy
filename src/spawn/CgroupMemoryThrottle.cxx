@@ -169,14 +169,13 @@ CgroupMemoryThrottle::MaybeReclaim(uint_least64_t raw_usage) noexcept
 		return;
 
 	const uint_least64_t target = limit - RECLAIM_HEADROOM;
-	const uint_least64_t usage = GetMemoryUsage();
-	if (raw_usage <= target || raw_usage <= usage)
+	if (raw_usage <= target)
 		return;
 
-	/* the difference between the two is the page cache above
-	   #cache_reserve; don't reclaim more than that */
-	const uint_least64_t amount = std::min(raw_usage - target,
-					       raw_usage - usage);
+	/* not limited by #cache_reserve: this close to the limit,
+	   the kernel would reclaim this memory anyway, but
+	   synchronously in the allocating child processes */
+	const uint_least64_t amount = raw_usage - target;
 
 	if (reclaim_socket.GetSocket().WriteNoWait(ReferenceAsBytes(amount)) < 0) {
 		fmt::print(stderr, "Failed to send to the reclaim process: {}\n",

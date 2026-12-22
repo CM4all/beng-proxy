@@ -4,6 +4,7 @@ cm4all-beng-proxy (22.10) unstable; urgency=low
   * spawn: allow 16 concurrent spawns
   * spawn: stop only as many processes as the memory deficit requires
   * spawn: reclaim proactively on memory pressure notifications
+  * spawn: reclaim proactively near the limit even below the page cache reserve
   * stock: fix use-after-free on shutdown with a continued process start
 
  --   
