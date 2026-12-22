@@ -11,6 +11,7 @@
 #include "http/Status.hxx"
 #include "http/server/Handler.hxx"
 #include "istream/DelayedIstream.hxx"
+#include "istream/StringSink.hxx"
 #include "istream/UnusedPtr.hxx"
 #include "memory/SlicePool.hxx"
 #include "event/SocketEvent.hxx"
@@ -93,6 +94,7 @@ public:
 		nghttp2_session_callbacks_new(&callbacks);
 		nghttp2_session_callbacks_set_send_callback(callbacks, SendCallback);
 		nghttp2_session_callbacks_set_on_stream_close_callback(callbacks, OnStreamCloseCallback);
+		nghttp2_session_callbacks_set_on_frame_recv_callback(callbacks, OnFrameRecvCallback);
 
 		nghttp2_session_client_new(&session, callbacks, this);
 		nghttp2_session_callbacks_del(callbacks);
@@ -110,16 +112,38 @@ public:
 	FakeClient(const FakeClient &) = delete;
 	FakeClient &operator=(const FakeClient &) = delete;
 
-	void SendRequest() noexcept {
+	/**
+	 * @param with_body if true, send a POST request whose body
+	 * never ends
+	 * @return the stream id
+	 */
+	int32_t SendRequest(bool with_body=false) noexcept {
 		const nghttp2_nv nv[] = {
-			NgHttp2::MakeNv(":method"sv, "GET"sv),
+			NgHttp2::MakeNv(":method"sv, with_body ? "POST"sv : "GET"sv),
 			NgHttp2::MakeNv(":scheme"sv, "http"sv),
 			NgHttp2::MakeNv(":path"sv, "/"sv),
 			NgHttp2::MakeNv(":authority"sv, "localhost"sv),
 		};
 
-		nghttp2_submit_request(session, nullptr, nv, std::size(nv),
-				       nullptr, nullptr);
+		const int32_t id = with_body
+			? nghttp2_submit_headers(session, NGHTTP2_FLAG_NONE,
+						 -1, nullptr,
+						 nv, std::size(nv), nullptr)
+			: nghttp2_submit_request(session, nullptr,
+						 nv, std::size(nv),
+						 nullptr, nullptr);
+		nghttp2_session_send(session);
+		return id;
+	}
+
+	/**
+	 * Reset the stream, followed by a PING; the PING ACK breaks
+	 * the #EventLoop after the server has handled the reset.
+	 */
+	void ResetStream(int32_t id) noexcept {
+		nghttp2_submit_rst_stream(session, NGHTTP2_FLAG_NONE,
+					  id, NGHTTP2_CANCEL);
+		nghttp2_submit_ping(session, NGHTTP2_FLAG_NONE, nullptr);
 		nghttp2_session_send(session);
 	}
 
@@ -182,6 +206,17 @@ private:
 			c.event.GetEventLoop().Break();
 		return 0;
 	}
+
+	static int OnFrameRecvCallback(nghttp2_session *,
+				       const nghttp2_frame *frame,
+				       void *user_data) noexcept {
+		auto &c = *(FakeClient *)user_data;
+
+		if (frame->hd.type == NGHTTP2_PING &&
+		    (frame->hd.flags & NGHTTP2_FLAG_ACK) != 0)
+			c.event.GetEventLoop().Break();
+		return 0;
+	}
 };
 
 /**
@@ -220,6 +255,8 @@ struct ServerResult {
 
 	unsigned n_requests = 0;
 
+	unsigned n_stream_resets = 0;
+
 	/**
 	 * A value read from request pool memory after
 	 * SendResponse() returned.
@@ -240,7 +277,8 @@ struct ServerResult {
 };
 
 class TestServerConnection final
-	: HttpServerConnectionHandler, HttpServerRequestHandler
+	: HttpServerConnectionHandler, HttpServerRequestHandler,
+	  StringSinkHandler
 {
 public:
 	enum class Mode {
@@ -259,6 +297,12 @@ public:
 		 * Like #RESPOND, but nghttp2_submit_response() fails.
 		 */
 		REFUSE,
+
+		/**
+		 * Read the request body and respond to its error
+		 * (like LbRequest does).
+		 */
+		BODY,
 	};
 
 private:
@@ -271,6 +315,10 @@ private:
 	SlicePool request_slice_pool{8192, 256, "Requests"};
 
 	NgHttp2::ServerConnection connection;
+
+	IncomingHttpRequest *body_request;
+
+	CancellablePointer body_cancel_ptr;
 
 public:
 	TestServerConnection(struct pool &pool, EventLoop &event_loop,
@@ -298,6 +346,13 @@ public:
 			cancel_ptr = result.request_cancel;
 			break;
 
+		case Mode::BODY:
+			cancel_ptr = result.request_cancel;
+			body_request = &request;
+			NewStringSink(*request.pool, std::move(request.body),
+				      *this, body_cancel_ptr);
+			break;
+
 		case Mode::RESPOND:
 		case Mode::REFUSE:
 			auto [body, control] =
@@ -319,7 +374,20 @@ public:
 		}
 	}
 
+	/* virtual methods from class StringSinkHandler */
+	void OnStringSinkSuccess(std::string &&) noexcept override {
+		body_request->SendMessage(HttpStatus::OK, "OK"sv);
+	}
+
+	void OnStringSinkError(std::exception_ptr) noexcept override {
+		body_request->SendMessage(HttpStatus::BAD_GATEWAY, "Error"sv);
+	}
+
 	/* virtual methods from class HttpServerConnectionHandler */
+	void OnStreamReset() noexcept override {
+		++result.n_stream_resets;
+	}
+
 	void HttpConnectionError(std::exception_ptr e) noexcept override {
 		result.connection_error = std::move(e);
 		result.connection = nullptr;
@@ -452,11 +520,71 @@ TEST(NgHttp2Server, ResponseRefused)
 
 	EXPECT_EQ(client.stream_close_error, NGHTTP2_INTERNAL_ERROR);
 
+	/* a reset by the server does not count */
+	EXPECT_EQ(result.n_stream_resets, 0u);
+
 	/* the request was destroyed when the stream was closed, not
 	   only together with the connection */
 	EXPECT_TRUE(result.response_body_cancel.canceled);
 	EXPECT_FALSE(result.connection_closed);
 	EXPECT_FALSE(client.eof);
+
+	delete result.connection;
+}
+
+/**
+ * A stream reset by the client before a response was submitted is
+ * reported to the handler.
+ */
+TEST(NgHttp2Server, StreamReset)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	ServerResult result;
+	new TestServerConnection(instance.root_pool, instance.event_loop,
+				 std::move(server_fd), result,
+				 TestServerConnection::Mode::HOLD);
+
+	FakeClient client{instance.event_loop, std::move(client_fd)};
+	client.ResetStream(client.SendRequest());
+
+	instance.event_loop.Run();
+
+	EXPECT_EQ(result.n_requests, 1u);
+	EXPECT_TRUE(result.request_cancel.canceled);
+	EXPECT_EQ(result.n_stream_resets, 1u);
+	EXPECT_FALSE(result.connection_closed);
+
+	delete result.connection;
+}
+
+/**
+ * A reset of a request with an unfinished body is reported to the
+ * handler exactly once, even though the request handler sees only a
+ * request body error and responds to it instead of being canceled.
+ */
+TEST(NgHttp2Server, StreamResetWithBody)
+{
+	Instance instance;
+
+	auto [client_fd, server_fd] = CreateStreamSocketPairNonBlock();
+
+	ServerResult result;
+	new TestServerConnection(instance.root_pool, instance.event_loop,
+				 std::move(server_fd), result,
+				 TestServerConnection::Mode::BODY);
+
+	FakeClient client{instance.event_loop, std::move(client_fd)};
+	client.ResetStream(client.SendRequest(true));
+
+	instance.event_loop.Run();
+
+	EXPECT_EQ(result.n_requests, 1u);
+	EXPECT_FALSE(result.request_cancel.canceled);
+	EXPECT_EQ(result.n_stream_resets, 1u);
+	EXPECT_FALSE(result.connection_closed);
 
 	delete result.connection;
 }
