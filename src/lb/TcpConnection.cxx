@@ -69,6 +69,12 @@ LbTcpConnection::Inbound::OnBufferedData()
 		return BufferedResult::DESTROYED;
 	}
 
+	if (!tcp.outbound.socket.IsConnected())
+		/* the outbound socket was closed, but its remaining
+		   input is still being flushed to the client; leave
+		   inbound data unread */
+		return BufferedResult::OK;
+
 	auto r = socket->ReadBuffer();
 	assert(!r.empty());
 
