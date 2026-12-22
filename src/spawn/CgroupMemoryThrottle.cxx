@@ -223,11 +223,20 @@ CgroupMemoryThrottle::OnReclaimSocketReady(unsigned) noexcept
 	if (error == 0) {
 		/* continue if the headroom was used up meanwhile;
 		   not on EAGAIN, which would retry in vain */
-		try {
-			MaybeReclaim(watch.GetMemoryUsage());
-		} catch (...) {
-			PrintException(std::current_exception());
-		}
+		MaybeReclaim();
+	}
+}
+
+void
+CgroupMemoryThrottle::MaybeReclaim() noexcept
+{
+	if (!reclaim_socket.IsDefined() || IsReclaimBusy())
+		return;
+
+	try {
+		MaybeReclaim(watch.GetMemoryUsage());
+	} catch (...) {
+		PrintException(std::current_exception());
 	}
 }
 
@@ -236,8 +245,7 @@ CgroupMemoryThrottle::OnMemoryWarning(uint_least64_t raw_usage, bool pressure) n
 {
 	last_check = GetEventLoop().SteadyNow();
 
-	if (!pressure)
-		MaybeReclaim(raw_usage);
+	MaybeReclaim(raw_usage);
 
 	/* the value passed by #CgroupMemoryWatch includes
 	   reclaimable memory; don't use it */
@@ -269,6 +277,8 @@ CgroupMemoryThrottle::OnRepeatTimer() noexcept
 	assert(limit > 0);
 
 	last_check = GetEventLoop().SteadyNow();
+
+	MaybeReclaim();
 
 	const uint_least64_t usage = IsUnderLightPressure();
 	if (usage == 0) {

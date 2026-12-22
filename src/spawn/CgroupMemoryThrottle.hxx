@@ -352,6 +352,12 @@ private:
 	 * @param raw_usage the "memory.current" value
 	 */
 	void MaybeReclaim(uint_least64_t raw_usage) noexcept;
+
+	/**
+	 * Like MaybeReclaim(uint_least64_t), but read
+	 * "memory.current".
+	 */
+	void MaybeReclaim() noexcept;
 	void OnReclaimSocketReady(unsigned events) noexcept;
 
 	/**
