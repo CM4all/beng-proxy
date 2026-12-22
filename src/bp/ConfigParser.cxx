@@ -110,14 +110,15 @@ void
 BpConfigParser::Listener::ParseLine(FileLineParser &line)
 {
 	const char *word = line.ExpectWord();
+	std::string_view option_name{word};
 
 	if (config.ParseLine(word, line, SOCK_STREAM, 80)) {
 	} else if (StringIsEqual(word, "tag")) {
 		config.tag = line.ExpectValueAndEnd();
+	} else if (SkipPrefix(option_name, "zeroconf_"sv)) {
 #ifdef HAVE_AVAHI
-	} else if (config.zeroconf.ParseLine(word, line)) {
+		config.zeroconf.SetOption(option_name, line.ExpectValueAndEnd());
 #else
-	} else if (StringStartsWith(word, "zeroconf_"sv)) {
 		throw LineParser::Error("Zeroconf support is disabled at compile time");
 #endif
 	} else if (StringIsEqual(word, "auth_alt_host")) {

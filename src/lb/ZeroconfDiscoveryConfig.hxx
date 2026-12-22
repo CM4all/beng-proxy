@@ -7,12 +7,4 @@
 #include "lib/avahi/ExplorerConfig.hxx"
 
 struct ZeroconfDiscoveryConfig : Avahi::ServiceExplorerConfig {
-	/**
-	 * Parse a configuration file line.
-	 *
-	 * Throws on error.
-	 *
-	 * @return false if the word was not recognized
-	 */
-	bool ParseLine(const char *word, FileLineParser &line);
 };

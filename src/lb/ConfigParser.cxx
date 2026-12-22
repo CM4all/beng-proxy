@@ -562,6 +562,7 @@ void
 LbConfigParser::Cluster::ParseLine(FileLineParser &line)
 {
 	const char *word = line.ExpectWord();
+	std::string_view option_name{word};
 
 	if (StringIsEqual(word, "name")) {
 		config.name = line.ExpectValueAndEnd();
@@ -632,12 +633,13 @@ LbConfigParser::Cluster::ParseLine(FileLineParser &line)
 				   name, auto-create a new node */
 				parent.AutoCreateMember(*member, name);
 		}
+	} else if (SkipPrefix(option_name, "zeroconf_"sv)) {
 #ifdef HAVE_AVAHI
-	} else if (config.zeroconf.ParseLine(word, line)) {
+		config.zeroconf.SetOption(option_name, line.ExpectValueAndEnd());
+
 		if (!config.members.empty())
 			throw LineParser::Error("Cannot configure both hard-coded members and Zeroconf");
 #else
-	} else if (StringStartsWith(word, "zeroconf_")) {
 		throw LineParser::Error("Zeroconf support is disabled at compile time");
 #endif
 	} else if (StringIsEqual(word, "protocol")) {
@@ -1109,9 +1111,11 @@ LbConfigParser::CreatePrometheusExporter(FileLineParser &line)
 void
 LbConfigParser::PrometheusDiscovery::ParseLine(FileLineParser &line)
 {
-	const char *word = line.ExpectWord();
+	std::string_view name = line.ExpectWord();
 
-	if (!config.zeroconf.ParseLine(word, line))
+	if (SkipPrefix(name, "zeroconf_"sv))
+		config.zeroconf.SetOption(name, line.ExpectValueAndEnd());
+	else
 		throw LineParser::Error("Unknown option");
 }
 
@@ -1160,14 +1164,15 @@ void
 LbConfigParser::Listener::ParseLine(FileLineParser &line)
 {
 	const char *word = line.ExpectWord();
+	std::string_view option_name{word};
 
 	if (config.ParseLine(word, line, SOCK_STREAM, 80)) {
 	} else if (StringIsEqual(word, "tag")) {
 		config.tag = line.ExpectValueAndEnd();
+	} else if (SkipPrefix(option_name, "zeroconf_"sv)) {
 #ifdef HAVE_AVAHI
-	} else if (config.zeroconf.ParseLine(word, line)) {
+		config.zeroconf.SetOption(option_name, line.ExpectValueAndEnd());
 #else
-	} else if (StringStartsWith(word, "zeroconf_"sv)) {
 		throw LineParser::Error("Zeroconf support is disabled at compile time");
 #endif
 	} else if (StringIsEqual(word, "max_connections_per_ip")) {
