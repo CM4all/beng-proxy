@@ -14,8 +14,16 @@ uri_relative(std::string_view base, std::string_view uri) noexcept
 	if (base.empty() || uri.empty())
 		return {};
 
-	if (SkipPrefix(uri, base))
+	if (SkipPrefix(uri, base)) {
+		/* without trailing slash, the base must not end in
+		   the middle of a path segment */
+		if (base.back() != '/' && !uri.empty() &&
+		    uri.front() != '/' && uri.front() != '?' &&
+		    uri.front() != '#')
+			return {};
+
 		return uri;
+	}
 
 	/* special case: http://hostname without trailing slash */
 	if (uri.size() == base.size() - 1 &&
