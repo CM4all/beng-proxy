@@ -45,6 +45,7 @@
 #include "net/ListenStreamStock.hxx"
 #include "access_log/Glue.hxx"
 #include "time/Cast.hxx" // for ToFloatSeconds()
+#include "util/ByteSizes.hxx"
 #include "util/PrintException.hxx"
 
 #ifdef HAVE_AVAHI
@@ -362,9 +363,20 @@ BpInstance::OnCgroupPressure(const CgroupPressure &pressure) noexcept
 	 */
 	static constexpr std::size_t MAX_PENDING_EXITS = 512;
 
+	unsigned escalation = std::min(pressure.escalation, 4U);
+
 	std::size_t max_discard = MAX_PENDING_EXITS;
 	if (spawn) {
 		const auto pending_exits = spawn->GetTerminatorStats().GetPendingExits();
+
+		if (pending_exits >= last_discarded / 2)
+			/* most of the processes discarded by the last
+			   call are still exiting and have not freed
+			   their memory yet; that may be why the
+			   pressure has not decreased, so don't
+			   escalate */
+			escalation = 0;
+
 		if (pending_exits >= MAX_PENDING_EXITS) {
 			fmt::print(stderr, "Not discarding child processes because {} exits are pending\n",
 				   pending_exits);
@@ -376,12 +388,34 @@ BpInstance::OnCgroupPressure(const CgroupPressure &pressure) noexcept
 		max_discard -= pending_exits / 2;
 	}
 
+	/**
+	 * The assumed amount of memory freed by stopping one child
+	 * process.
+	 */
+	static constexpr uint_least64_t CHILD_MEMORY = 64_MiB;
+
 	/* the number of processes we discard in each call grows
-	   exponentially (but no more than 512 at a time), just in
-	   case we're spawning new processes faster than this method
-	   shuts them down */
-	const std::size_t discard_request = std::min(std::size_t{32} << std::min(pressure.escalation, 4U),
-						     max_discard);
+	   exponentially (but no more than 512 at a time) while the
+	   pressure does not decrease, just in case we're spawning
+	   new processes faster than this method shuts them down */
+	uint_least64_t n_wanted = uint_least64_t{32} << escalation;
+
+	switch (pressure.kind) {
+	case CgroupPressure::Kind::MEMORY:
+		if (pressure.amount > 0)
+			/* the amount is known: discard just enough
+			   to get below the threshold (escalating if
+			   that has not been enough) */
+			n_wanted = ((pressure.amount + CHILD_MEMORY - 1) / CHILD_MEMORY) << escalation;
+		break;
+
+	case CgroupPressure::Kind::PIDS:
+		/* each process has at least one task */
+		n_wanted = std::max(n_wanted, pressure.amount);
+		break;
+	}
+
+	const std::size_t discard_request = std::min<uint_least64_t>(n_wanted, max_discard);
 
 	std::size_t n = 0;
 
@@ -389,8 +423,8 @@ BpInstance::OnCgroupPressure(const CgroupPressure &pressure) noexcept
 		n += lhttp_stock->DiscardOldestIdle(discard_request);
 
 #ifdef HAVE_LIBWAS
-	if (multi_was_stock != nullptr)
-		n += multi_was_stock->DiscardOldestIdle(discard_request);
+	if (multi_was_stock != nullptr && n < discard_request)
+		n += multi_was_stock->DiscardOldestIdle(discard_request - n);
 #endif
 
 	if (listen_stream_stock)
@@ -398,6 +432,8 @@ BpInstance::OnCgroupPressure(const CgroupPressure &pressure) noexcept
 		   longer referenced (because the LHTTP processes
 		   using them were just discarded) */
 		n += listen_stream_stock->DiscardUnused();
+
+	last_discarded = n;
 
 	if (n > 0)
 		fmt::print(stderr, "Discarded {} child processes\n", n);

@@ -169,6 +169,12 @@ struct BpInstance final : PInstance, BengControl::Handler,
 	std::unique_ptr<CgroupMultiWatch> cgroup_multi_watch;
 	std::unique_ptr<CgroupMemoryThrottle> cgroup_memory_throttle;
 	std::unique_ptr<CgroupPidsThrottle> cgroup_pids_throttle;
+
+	/**
+	 * The number of child processes discarded by the last
+	 * OnCgroupPressure() call.
+	 */
+	std::size_t last_discarded = 0;
 #endif
 
 	SpawnService *spawn_service;

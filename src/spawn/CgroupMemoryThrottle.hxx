@@ -58,6 +58,14 @@ class CgroupMemoryThrottle final : public SpawnService {
 	static constexpr uint_least64_t RECLAIM_HEADROOM = 1_GiB;
 
 	/**
+	 * Escalate (see CgroupPressure::escalation) only if the
+	 * deficit has grown by at least this amount since the last
+	 * call, and reset the escalation if it has shrunk by this
+	 * amount, so measurement noise does not count.
+	 */
+	static constexpr uint_least64_t ESCALATION_MARGIN = 64_MiB;
+
+	/**
 	 * How long is a "memory.current" value reused before the file
 	 * is read again?
 	 */
@@ -208,6 +216,12 @@ class CgroupMemoryThrottle final : public SpawnService {
 	Event::TimePoint last_check;
 
 	unsigned repeat_counter = 0;
+
+	/**
+	 * The deficit (memory usage above #light_pressure_threshold)
+	 * passed to the handler by the last InvokeHandler() call.
+	 */
+	uint_least64_t last_deficit = 0;
 
 	CgroupPressureStats stats;
 	MemoryReclaimStats reclaim_stats;

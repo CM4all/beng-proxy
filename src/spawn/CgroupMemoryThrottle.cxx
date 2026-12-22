@@ -280,7 +280,15 @@ CgroupMemoryThrottle::OnRepeatTimer() noexcept
 	   memory limit to avoid too much kernel shrinker
 	   contention */
 
-	++repeat_counter;
+	if (const uint_least64_t deficit = usage - light_pressure_threshold;
+	    last_deficit > 0 && deficit >= last_deficit + ESCALATION_MARGIN)
+		/* the deficit has grown since the last call;
+		   escalate */
+		++repeat_counter;
+	else if (deficit + ESCALATION_MARGIN <= last_deficit)
+		/* the deficit is shrinking; the last discards were
+		   enough */
+		repeat_counter = 0;
 
 	fmt::print(stderr, "Spawner memory warning (repeat {}): {} of {} bytes used\n",
 		   repeat_counter, usage, limit);
@@ -323,11 +331,13 @@ CgroupMemoryThrottle::MaybeCheckMemoryWarning() noexcept
 inline void
 CgroupMemoryThrottle::InvokeHandler(uint_least64_t usage) noexcept
 {
+	last_deficit = usage > light_pressure_threshold
+		? usage - light_pressure_threshold
+		: 0;
+
 	handler.OnCgroupPressure({
 		.kind = CgroupPressure::Kind::MEMORY,
-		.amount = usage > light_pressure_threshold
-			? usage - light_pressure_threshold
-			: 0,
+		.amount = last_deficit,
 		.escalation = repeat_counter,
 	});
 }

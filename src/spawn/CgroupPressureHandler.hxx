@@ -35,8 +35,8 @@ struct CgroupPressure {
 	uint_least64_t amount;
 
 	/**
-	 * How many times this has been repeated; the handler may use
-	 * this to escalate.
+	 * How many times in a row the pressure has not decreased;
+	 * the handler may use this to escalate.
 	 */
 	unsigned escalation;
 };
