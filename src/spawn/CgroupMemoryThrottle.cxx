@@ -80,26 +80,32 @@ CgroupMemoryThrottle::~CgroupMemoryThrottle() noexcept
 	reclaim_socket.Close();
 }
 
-inline uint_least64_t
-CgroupMemoryThrottle::GetMemoryUsage() noexcept
+void
+CgroupMemoryThrottle::UpdateMemoryUsage() noexcept
 {
 	const auto now = GetEventLoop().SteadyNow();
 	if (now < cached_memory_usage_expires)
-		return cached_memory_usage;
-
-	uint_least64_t usage;
+		return;
 
 	try {
 		const auto e = watch.GetEffectiveMemoryUsage(cache_reserve);
-		usage = e.usage;
+		cached_memory_usage = e.usage;
+
+		/* the part of the reserve which was counted in
+		   "usage" */
+		const uint_least64_t counted = std::min(e.reclaimable,
+							cache_reserve);
+		cached_spawn_memory_usage = e.usage > counted
+			? e.usage - counted
+			: 0;
+
 		UpdateCacheReserve(now, e.refault_file);
 	} catch (...) {
 		PrintException(std::current_exception());
-		usage = 0;
+		cached_memory_usage = cached_spawn_memory_usage = 0;
 	}
 
-	SetMemoryUsage(now, usage);
-	return usage;
+	cached_memory_usage_expires = now + MEMORY_USAGE_CACHE_AGE;
 }
 
 inline void
@@ -364,24 +370,14 @@ CgroupMemoryThrottle::OnRetryWaitingTimer() noexcept
 		// all waiters were canceled
 		return;
 
-	if (GetMemoryUsage() >= light_pressure_threshold) {
-		/* still under pressure - try again later; we wait for
-		   the "light" threshold so we don't resume spawning
-		   while the handler is still shutting down processes,
-		   just to exceed the "heavy" threshold again right
-		   away */
+	if (GetProjectedMemoryUsage() >= heavy_pressure_threshold) {
+		/* still under pressure (or processes spawned recently
+		   are not accounted for yet) - try again later */
 
-		/* OnRepeatTimer() gives up at this very threshold; make
-		   sure the handler keeps freeing memory meanwhile */
+		/* make sure the handler keeps freeing memory
+		   meanwhile */
 		repeat_timer.ScheduleEarlier(std::chrono::seconds{2});
 
-		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
-		return;
-	}
-
-	if (GetProjectedMemoryUsage() >= heavy_pressure_threshold) {
-		/* processes spawned recently are not accounted for
-		   yet; wait for the measurement to catch up */
 		retry_waiting_timer.Schedule(std::chrono::milliseconds{100});
 		return;
 	}

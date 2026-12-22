@@ -146,12 +146,13 @@ class CgroupMemoryThrottle final : public SpawnService {
 	uint_least64_t reclaim_amount;
 
 	/**
-	 * The most recently obtained GetMemoryUsage() value and the
-	 * time it expires.  Reading the cgroup files flushes the
-	 * cgroup statistics of the whole subtree which is expensive,
-	 * and this cache limits the rate of those reads.
+	 * The most recently obtained GetMemoryUsage() and
+	 * GetSpawnMemoryUsage() values and the time they expire.
+	 * Reading the cgroup files flushes the cgroup statistics of
+	 * the whole subtree which is expensive, and this cache limits
+	 * the rate of those reads.
 	 */
-	uint_least64_t cached_memory_usage;
+	uint_least64_t cached_memory_usage, cached_spawn_memory_usage;
 	Event::TimePoint cached_memory_usage_expires;
 
 	/**
@@ -257,17 +258,33 @@ private:
 		return std::min(limit / 10, MAX_CACHE_RESERVE);
 	}
 
-	void SetMemoryUsage(Event::TimePoint now, uint_least64_t usage) noexcept {
-		cached_memory_usage = usage;
-		cached_memory_usage_expires = now + MEMORY_USAGE_CACHE_AGE;
-	}
+	/**
+	 * Update #cached_memory_usage and #cached_spawn_memory_usage
+	 * (unless they are still fresh).
+	 */
+	void UpdateMemoryUsage() noexcept;
 
 	/**
 	 * A non-throwing and caching wrapper for
 	 * CgroupMemoryWatch::GetEffectiveMemoryUsage().  Errors are
 	 * logged to #stderr (returning 0).
 	 */
-	uint_least64_t GetMemoryUsage() noexcept;
+	uint_least64_t GetMemoryUsage() noexcept {
+		UpdateMemoryUsage();
+		return cached_memory_usage;
+	}
+
+	/**
+	 * Like GetMemoryUsage(), but without #cache_reserve, i.e. all
+	 * cheaply reclaimable memory is excluded.  The reserve is
+	 * only a goal for stopping idle processes; spawning new
+	 * processes is delayed only if the kernel cannot easily make
+	 * room for them.
+	 */
+	uint_least64_t GetSpawnMemoryUsage() noexcept {
+		UpdateMemoryUsage();
+		return cached_spawn_memory_usage;
+	}
 
 	/**
 	 * Apply the decay to #cache_reserve and add the page cache
@@ -282,13 +299,13 @@ private:
 	uint_least64_t GetSpawnReserve() noexcept;
 
 	void AddSpawnReserve() noexcept {
-		const uint_least64_t usage = GetMemoryUsage();
+		const uint_least64_t usage = GetSpawnMemoryUsage();
 		spawn_reserve = GetProjectedMemoryUsage() - usage + SPAWN_RESERVE_SIZE;
 		spawn_reserve_base = usage;
 	}
 
 	/**
-	 * Like GetMemoryUsage(), but accounts for the memory which
+	 * Like GetSpawnMemoryUsage(), but accounts for the memory which
 	 * child processes spawned recently are expected to occupy.
 	 * The growth of "memory.current" cannot be attributed to
 	 * them, so the reserve is a floor and not added on top of
@@ -299,7 +316,7 @@ private:
 	 * only.
 	 */
 	uint_least64_t GetProjectedMemoryUsage() noexcept {
-		return std::max(GetMemoryUsage(),
+		return std::max(GetSpawnMemoryUsage(),
 				spawn_reserve_base + GetSpawnReserve());
 	}
 
