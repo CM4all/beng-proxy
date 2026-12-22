@@ -58,9 +58,9 @@ CgroupMemoryThrottle::CgroupMemoryThrottle(EventLoop &event_loop,
 	 heavy_pressure_threshold(CalculateHeavyPressureThreshold(limit)),
 	 max_cache_reserve(CalculateCacheReserve(limit)),
 	 min_cache_reserve(std::min(limit / 100, max_cache_reserve)),
-	 /* start conservatively, before we know the refault
-	    rate */
-	 cache_reserve(max_cache_reserve),
+	 /* start small; UpdateCacheReserve() adds all refaults
+	    immediately, so it grows quickly if needed */
+	 cache_reserve(min_cache_reserve),
 	 cache_reserve_time(event_loop.SteadyNow()),
 	 watch(event_loop, group_fd, BIND_THIS_METHOD(OnMemoryWarning)),
 	 reclaim_socket(event_loop, BIND_THIS_METHOD(OnReclaimSocketReady)),
@@ -118,6 +118,13 @@ CgroupMemoryThrottle::UpdateCacheReserve(Event::TimePoint now,
 
 	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - cache_reserve_time);
 	cache_reserve_time = now;
+
+	if (last_refault_file == UINT64_MAX) {
+		/* the counter includes all refaults since the cgroup
+		   was created; only remember it */
+		last_refault_file = refault_file;
+		return;
+	}
 
 	const uint_least64_t refaulted = refault_file - last_refault_file;
 	last_refault_file = refault_file;

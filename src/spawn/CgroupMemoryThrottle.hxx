@@ -128,9 +128,10 @@ class CgroupMemoryThrottle final : public SpawnService {
 
 	/**
 	 * The "workingset_refault_file" value [bytes] and the time
-	 * of the last UpdateCacheReserve() call.
+	 * of the last UpdateCacheReserve() call.  UINT64_MAX before
+	 * the first call.
 	 */
-	uint_least64_t last_refault_file = 0;
+	uint_least64_t last_refault_file = UINT64_MAX;
 	Event::TimePoint cache_reserve_time;
 
 	CgroupMemoryWatch watch;
