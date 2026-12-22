@@ -101,7 +101,7 @@ struct LbConditionConfig {
 	[[gnu::pure]]
 	bool MatchRequest(const C &connection, const R &request) const noexcept {
 		if (attribute_reference.type == LbAttributeReference::Type::REMOTE_ADDRESS)
-			return MatchAddress(request.remote_address);
+			return MatchAddress(request.remote_address) ^ negate;
 
 		const char *s = attribute_reference.GetRequestAttribute(connection, request);
 		if (s == nullptr)
