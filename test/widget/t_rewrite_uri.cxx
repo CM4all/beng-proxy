@@ -465,6 +465,14 @@ TEST(RewriteUriTest, Basic)
 		assert_rewrite_check3(event_loop, pool, &widget,
 				      nullptr, RewriteUriMode::FOCUS, false, "foo",
 				      "/index.html;focus=1&view=foo");
+
+		/* path_info without leading slash from the request */
+
+		widget.ClearLazy();
+		widget.from_request.path_info = "foo";
+
+		assert_rewrite_check(event_loop, pool, &widget, nullptr, RewriteUriMode::DIRECT,
+				     "http://widget-server/2/foo");
 	}
 
 	/* test the "@/" syntax */
