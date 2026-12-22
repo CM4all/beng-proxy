@@ -4,6 +4,7 @@
 
 #include "TestInstance.hxx"
 #include "was/Input.hxx"
+#include "event/DeferEvent.hxx"
 #include "istream/Bucket.hxx"
 #include "istream/Sink.hxx"
 #include "istream/UnusedPtr.hxx"
@@ -176,6 +177,106 @@ private:
 	}
 };
 
+/**
+ * Accepts only up to #limit bytes; reads with splice() after
+ * SetDirect().
+ */
+class LimitedSink final : public IstreamSink {
+	EventLoop &event_loop;
+
+public:
+	std::size_t limit = 0, received = 0;
+	unsigned n_data = 0;
+	bool eof = false;
+
+	LimitedSink(EventLoop &_event_loop, UnusedIstreamPtr &&_input) noexcept
+		:IstreamSink(std::move(_input)), event_loop(_event_loop) {}
+
+	void SetDirect() noexcept {
+		input.SetDirect(ISTREAM_TO_PIPE);
+	}
+
+	void Read() noexcept {
+		input.Read();
+	}
+
+	std::size_t ConsumeBuckets(std::size_t max) {
+		IstreamBucketList list;
+		input.FillBucketList(list);
+		const std::size_t n = std::min(list.GetTotalBufferSize(), max);
+		received += n;
+		return input.ConsumeBucketList(n).consumed;
+	}
+
+private:
+	/* virtual methods from class IstreamHandler */
+	std::size_t OnData(std::span<const std::byte> src) noexcept override {
+		++n_data;
+		const std::size_t n = std::min(src.size(), limit - received);
+		received += n;
+		return n;
+	}
+
+	IstreamDirectResult OnDirect(FdType, FileDescriptor fd, off_t,
+				     std::size_t max_length,
+				     bool) noexcept override {
+		std::byte buffer[4096];
+		const std::size_t n = std::min({max_length, sizeof(buffer),
+						limit - received});
+		if (n == 0)
+			return IstreamDirectResult::BLOCKING;
+
+		const auto nbytes = fd.Read(std::span{buffer}.first(n));
+		if (nbytes <= 0)
+			return nbytes < 0
+				? IstreamDirectResult::ERRNO
+				: IstreamDirectResult::END;
+
+		input.ConsumeDirect(nbytes);
+		received += nbytes;
+		return IstreamDirectResult::OK;
+	}
+
+	void OnEof() noexcept override {
+		ClearInput();
+		eof = true;
+		event_loop.Break();
+	}
+
+	void OnError(std::exception_ptr &&) noexcept override {
+		ClearInput();
+		event_loop.Break();
+	}
+};
+
+/**
+ * Runs the #EventLoop for a fixed number of iterations.
+ */
+class IterationRunner {
+	EventLoop &event_loop;
+	DeferEvent defer;
+	unsigned n;
+
+public:
+	explicit IterationRunner(EventLoop &_event_loop) noexcept
+		:event_loop(_event_loop),
+		 defer(event_loop, BIND_THIS_METHOD(OnDefer)) {}
+
+	void Run(unsigned _n) noexcept {
+		n = _n;
+		defer.ScheduleNext();
+		event_loop.Run();
+	}
+
+private:
+	void OnDefer() noexcept {
+		if (--n == 0)
+			event_loop.Break();
+		else
+			defer.ScheduleNext();
+	}
+};
+
 } // anonymous namespace
 
 /**
@@ -306,4 +407,54 @@ TEST(WasInput, CloseWhileReleasingPipe)
 	   reported */
 	EXPECT_EQ(handler.n_eof, 0u);
 	EXPECT_EQ(handler.n_close, 0u);
+}
+
+/**
+ * Switching to splice mode while the input buffer still contains
+ * data, with a blocking handler: the readable pipe must not wake up
+ * the #EventLoop over and over.
+ */
+TEST(WasInput, SpliceWithBufferedData)
+{
+	TestInstance instance;
+
+	/* larger than the input buffer, but fits into the pipe */
+	static constexpr std::size_t size = 48 * 1024;
+	static constexpr std::byte data[size]{};
+
+	auto [r, w] = CreatePipe();
+	r.SetNonBlocking();
+	ASSERT_EQ(w.Write(std::span{data}), (ssize_t)size);
+
+	SucceedingReleaseHandler handler;
+	handler.input = was_input_new(instance.root_pool, instance.event_loop,
+				      r, handler, false);
+	ASSERT_TRUE(was_input_set_length(handler.input, size));
+
+	LimitedSink sink{instance.event_loop, was_input_enable(*handler.input)};
+
+	/* fill the buffer, consume only a part of it */
+	sink.limit = 1000;
+	sink.Read();
+	ASSERT_EQ(sink.received, sink.limit);
+
+	sink.SetDirect();
+
+	/* a bucket consumer takes another part, then blocks */
+	sink.limit = 2000;
+	ASSERT_EQ(sink.ConsumeBuckets(1000), 1000u);
+
+	IterationRunner{instance.event_loop}.Run(100);
+	EXPECT_LT(sink.n_data, 10u);
+
+	/* unblock; the stream must finish */
+	sink.limit = SIZE_MAX;
+	sink.Read();
+	if (!sink.eof)
+		instance.event_loop.Run();
+
+	EXPECT_TRUE(sink.eof);
+	EXPECT_EQ(sink.received, size);
+	EXPECT_EQ(handler.n_release, 1u);
+	EXPECT_EQ(handler.n_eof, 1u);
 }
