@@ -71,6 +71,21 @@ HasTrailingSlash(const char *p) noexcept
 	return length > 0 && p[length - 1] == '/';
 }
 
+static const char *
+AppendPathInfo(AllocatorPtr alloc, const char *uri,
+	       const char *path_info) noexcept
+{
+	if (*path_info == 0)
+		return uri;
+
+	if (*path_info == '/' && HasTrailingSlash(uri))
+		/* avoid generating a double slash when concatenating
+		   URI path and path_info */
+		++path_info;
+
+	return alloc.Concat(uri, path_info);
+}
+
 const ResourceAddress &
 Widget::DetermineAddress(bool stateful) const noexcept
 {
@@ -103,14 +118,7 @@ Widget::DetermineAddress(bool stateful) const noexcept
 
 		uri = original_address.GetHttp().path;
 
-		if (*path_info != 0) {
-			if (*path_info == '/' && HasTrailingSlash(uri))
-				/* avoid generating a double slash when concatenating
-				   URI path and path_info */
-				++path_info;
-
-			uri = alloc.Concat(uri, path_info);
-		}
+		uri = AppendPathInfo(alloc, uri, path_info);
 
 		if (from_template.query_string != nullptr)
 			uri = uri_insert_query_string(alloc, uri,
@@ -127,14 +135,7 @@ Widget::DetermineAddress(bool stateful) const noexcept
 
 		uri = original_address.GetLhttp().uri;
 
-		if (*path_info != 0) {
-			if (*path_info == '/' && HasTrailingSlash(uri))
-				/* avoid generating a double slash when concatenating
-				   URI path and path_info */
-				++path_info;
-
-			uri = alloc.Concat(uri, path_info);
-		}
+		uri = AppendPathInfo(alloc, uri, path_info);
 
 		if (from_template.query_string != nullptr)
 			uri = uri_insert_query_string(alloc, uri,
