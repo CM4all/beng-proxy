@@ -763,7 +763,7 @@ if lua_dep.found()
   ]
 endif
 
-executable(
+beng_lb = executable(
   'cm4all-beng-lb',
   lb_sources,
   'src/tcp_stock.cxx',
